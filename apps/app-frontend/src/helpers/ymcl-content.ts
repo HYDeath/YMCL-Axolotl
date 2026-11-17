@@ -12,9 +12,39 @@ import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 
 export type YmclContentKind = 'guides' | 'updates' | 'online'
 
+/**
+ * 二级分类（仅公告用；与 kind 是两回事，kind 仍是路由段）。
+ * 后端 ContentCategories 同序同标签，两侧各一份常量。
+ * 后端不校验枚举，运营可自定义，未知 id 回退显示 id 本身。
+ */
+export const YMCL_CONTENT_CATEGORIES = [
+	{ id: 'notice', label: '公告' },
+	{ id: 'event', label: '活动' },
+	{ id: 'maintenance', label: '维护' },
+	{ id: 'rule', label: '规则' },
+	{ id: 'other', label: '其他' },
+] as const
+
+export const YMCL_UNCATEGORIZED_CATEGORY = ''
+
+/**
+ * 「只看未分类」的过滤值。后端用空串表示「不按分类过滤」，
+ * 所以未分类必须用一个保留串表达，与后端 ContentDistributionService.UNCATEGORIZED_FILTER 对齐。
+ */
+export const YMCL_UNCATEGORIZED_FILTER = '__none__'
+
+export function ymclContentCategoryLabel(category?: string | null): string {
+	if (!category) return '未分类'
+	return YMCL_CONTENT_CATEGORIES.find((item) => item.id === category)?.label ?? category
+}
+
 export type YmclContentRecord = {
 	id: string
 	kind: string
+	/** 二级分类 id，空 = 未分类；老记录无该字段时为 undefined */
+	category?: string | null
+	/** 后端下发的中文标签，优先用它显示（兼容自定义分类） */
+	categoryLabel?: string | null
 	title: string
 	summary?: string | null
 	body?: string | null
@@ -29,8 +59,16 @@ export type YmclContentRecord = {
 export type YmclContentListPayload = {
 	apiVersion?: number
 	kind?: string
+	/** 本次请求回显的分类过滤值，空 = 未按分类过滤 */
+	category?: string
 	records: YmclContentRecord[]
 	total?: number
+}
+
+export type YmclContentCategoriesPayload = {
+	apiVersion?: number
+	kind?: string
+	categories: Array<{ id: string; title: string; count: number }>
 }
 
 export type YmclContentCatalogPayload = {
@@ -249,10 +287,39 @@ function normalizeRecords(value: unknown): YmclContentRecord[] {
 	})
 }
 
-export async function fetchYmclContentList(kind: YmclContentKind): Promise<YmclContentRecord[]> {
-	const payload = await fetchJson<YmclContentListPayload>(`/content/${kind}`)
+/**
+ * 列表拉取。category 省略/空串 = 不按分类过滤（保持旧行为）；
+ * 只取未分类请传 {@link YMCL_UNCATEGORIZED_FILTER}。
+ */
+export async function fetchYmclContentList(
+	kind: YmclContentKind,
+	category?: string | null,
+): Promise<YmclContentRecord[]> {
+	const query =
+		category === undefined || category === null || category === ''
+			? ''
+			: `?category=${encodeURIComponent(category)}`
+	const payload = await fetchJson<YmclContentListPayload>(`/content/${kind}${query}`)
 	if (!payload) return []
 	return normalizeRecords(payload.records).filter((item) => item.enabled !== false)
+}
+
+/** 某 kind 下已启用的分类清单（含中文标题与记录数）。 */
+export async function fetchYmclContentCategories(
+	kind: YmclContentKind,
+): Promise<YmclContentCategoriesPayload['categories'] | null> {
+	const payload = await fetchJson<YmclContentCategoriesPayload>(`/content/${kind}/categories`)
+	if (!payload || !Array.isArray(payload.categories)) return null
+	const categories: YmclContentCategoriesPayload['categories'] = []
+	for (const entry of payload.categories) {
+		if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string') continue
+		categories.push({
+			id: entry.id,
+			title: typeof entry.title === 'string' && entry.title ? entry.title : entry.id,
+			count: typeof entry.count === 'number' && Number.isFinite(entry.count) ? entry.count : 0,
+		})
+	}
+	return categories
 }
 
 export async function fetchYmclContentCatalog(): Promise<YmclContentCatalogPayload | null> {

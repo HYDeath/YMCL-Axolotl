@@ -6553,6 +6553,30 @@
 	"app.project.versions.start-server": {
 		"message": "开服"
 	},
+	"app.remote-announcements.category.all": {
+		"message": "全部"
+	},
+	"app.remote-announcements.category.event": {
+		"message": "活动"
+	},
+	"app.remote-announcements.category.filter": {
+		"message": "公告分类"
+	},
+	"app.remote-announcements.category.maintenance": {
+		"message": "维护"
+	},
+	"app.remote-announcements.category.notice": {
+		"message": "公告"
+	},
+	"app.remote-announcements.category.other": {
+		"message": "其他"
+	},
+	"app.remote-announcements.category.rule": {
+		"message": "规则"
+	},
+	"app.remote-announcements.category.uncategorized": {
+		"message": "未分类"
+	},
 	"app.remote-announcements.preview-action": {
 		"message": "访问官网"
 	},

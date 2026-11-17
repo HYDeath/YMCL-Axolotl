@@ -5846,6 +5846,36 @@
   "app.project.versions.start-server": {
     "message": "開服"
   },
+  "app.remote-announcements.category.all": {
+    "message": "全部"
+  },
+  "app.remote-announcements.category.event": {
+    "message": "活動"
+  },
+  "app.remote-announcements.category.filter": {
+    "message": "公告分類"
+  },
+  "app.remote-announcements.category.maintenance": {
+    "message": "維護"
+  },
+  "app.remote-announcements.category.notice": {
+    "message": "公告"
+  },
+  "app.remote-announcements.category.other": {
+    "message": "其他"
+  },
+  "app.remote-announcements.category.rule": {
+    "message": "規則"
+  },
+  "app.remote-announcements.category.uncategorized": {
+    "message": "未分類"
+  },
+  "app.remote-announcements.unread": {
+    "message": "未讀"
+  },
+  "app.remote-announcements.view": {
+    "message": "檢視公告"
+  },
   "app.restarting": {
     "message": "正在重新啟動..."
   },

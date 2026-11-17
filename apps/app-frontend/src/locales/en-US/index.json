@@ -6551,6 +6551,30 @@
 	"app.project.versions.start-server": {
 		"message": "Create server"
 	},
+	"app.remote-announcements.category.all": {
+		"message": "All"
+	},
+	"app.remote-announcements.category.event": {
+		"message": "Event"
+	},
+	"app.remote-announcements.category.filter": {
+		"message": "Announcement categories"
+	},
+	"app.remote-announcements.category.maintenance": {
+		"message": "Maintenance"
+	},
+	"app.remote-announcements.category.notice": {
+		"message": "Notice"
+	},
+	"app.remote-announcements.category.other": {
+		"message": "Other"
+	},
+	"app.remote-announcements.category.rule": {
+		"message": "Rules"
+	},
+	"app.remote-announcements.category.uncategorized": {
+		"message": "Uncategorized"
+	},
 	"app.remote-announcements.preview-action": {
 		"message": "Visit website"
 	},

@@ -10,6 +10,10 @@ export type RemoteAnnouncement = {
 	published_at: string
 	action_url: string | null
 	action_label: string | null
+	/** 二级分类 id（公告用），空 = 未分类；未知/缺失一律可视为未分类 */
+	category?: string | null
+	/** 分类展示名，优先用后端下发的中文标签 */
+	categoryLabel?: string | null
 }
 
 export function safeAnnouncementUrl(value: unknown): string | null {
@@ -61,6 +65,17 @@ export function parseAnnouncements(value: unknown): RemoteAnnouncement[] | null 
 			ends_at: item.ends_at ?? null,
 			action_label: item.action_label ?? null,
 			action_url: item.action_url ?? null,
+			// 分类是展示维度，不进必填校验：缺失/类型不对一律降级为未分类
+			category:
+				typeof item.category === 'string' && item.category.length <= 64 && item.category.trim()
+					? item.category.trim()
+					: null,
+			categoryLabel:
+				typeof item.categoryLabel === 'string' &&
+				item.categoryLabel.length <= 64 &&
+				item.categoryLabel.trim()
+					? item.categoryLabel.trim()
+					: null,
 		} as RemoteAnnouncement)
 	}
 	const rank = { low: 0, normal: 1, high: 2, critical: 3 }
