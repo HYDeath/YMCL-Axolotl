@@ -37,7 +37,6 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, RwLock};
 use std::time::{Duration, Instant};
-use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 
@@ -614,6 +613,7 @@ pub(crate) async fn apply_staged_curseforge_upgrade_file(
         &staged.file,
         staged.project_type,
         ownership_kind,
+        ContentSourceKind::CurseForge,
         &state,
     )
     .await;
@@ -1050,6 +1050,7 @@ fn default_true() -> bool {
 pub struct CurseForgeFingerprintMatch {
     pub id: u32,
     pub file: CurseForgeFile,
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub latest_files: Vec<CurseForgeFile>,
 }
 
@@ -1057,17 +1058,17 @@ pub struct CurseForgeFingerprintMatch {
 #[serde(rename_all = "camelCase")]
 pub struct CurseForgeFingerprintResult {
     pub is_cache_built: bool,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub exact_matches: Vec<CurseForgeFingerprintMatch>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub exact_fingerprints: Vec<u64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub partial_matches: Vec<Value>,
     #[serde(default)]
     pub partial_match_fingerprints: Value,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub installed_fingerprints: Vec<u64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_null_default")]
     pub unmatched_fingerprints: Vec<u64>,
 }
 
@@ -1708,6 +1709,9 @@ async fn install_file_with_metrics(
                 file_id,
                 project_slug: &project.slug,
                 ownership_kind: request.ownership_kind,
+                source_kind: content_install_source(
+                    request.manual_operation_kind,
+                ),
                 download_metrics,
                 defer_persistence: request.defer_persistence,
                 verification_tx: request.verification_tx.as_ref(),
@@ -2366,6 +2370,7 @@ async fn install_fixed_curseforge_content(
         file_id,
         project_slug: &project.slug,
         ownership_kind: request.ownership_kind,
+        source_kind: content_install_source(request.manual_operation_kind),
         download_metrics,
         defer_persistence: request.defer_persistence,
         verification_tx: None,
@@ -4197,6 +4202,7 @@ async fn install_preloaded_modpack_file(
         file_id: request.file_id,
         project_slug: &project.slug,
         ownership_kind: request.ownership_kind,
+        source_kind: content_install_source(request.manual_operation_kind),
         download_metrics,
         defer_persistence: request.defer_persistence,
         verification_tx: request.verification_tx.as_ref(),
@@ -5698,13 +5704,9 @@ pub(crate) fn loader_family(loader_id: &str) -> &str {
 }
 
 fn loader_type(loader: &str) -> Option<u32> {
-    match loader {
-        "forge" | "cleanroom" => Some(1),
-        "fabric" => Some(4),
-        "quilt" => Some(5),
-        "neoforge" => Some(6),
-        _ => None,
-    }
+    ModLoader::try_from_string(loader)
+        .ok()?
+        .curseforge_loader_type()
 }
 
 fn merge_install_result(
@@ -5742,7 +5744,10 @@ pub async fn update_installed_file(
             ON content_set.id = entry.content_set_id
          INNER JOIN instances instance ON instance.id = file.instance_id
          WHERE file.instance_id = ? AND file.relative_path = ?
-         ORDER BY entry.modified_at DESC
+           AND content_set.id = instance.applied_content_set_id
+           AND ref.provider_release_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM instance_content_provider_refs origin WHERE origin.content_entry_id = entry.id AND origin.is_origin = 1 AND (origin.provider != 'curseforge' OR origin.provider_project_id != ref.provider_project_id))
+         ORDER BY ref.is_origin DESC, entry.modified_at DESC
          LIMIT 1",
     )
     .bind(instance_id)
@@ -5777,28 +5782,31 @@ pub async fn update_installed_file(
         .as_deref()
         .map(ReleaseChannel::from_key)
         .unwrap_or(ReleaseChannel::Release);
-    let mod_loader_type = match loader.as_str() {
-        "forge" => Some(1),
-        "fabric" => Some(4),
-        "quilt" => Some(5),
-        "neoforge" => Some(6),
-        _ => None,
-    };
-    let latest = select_latest_compatible_file(
-        project_id,
-        Some(game_version.clone()),
-        mod_loader_type,
-        Some(update_channel),
-    )
-    .await?
-    .ok_or_else(|| {
+    let mod_loader_type = (project_type == "mod")
+        .then(|| loader_type(&loader))
+        .flatten();
+    let current_file_id = current_file_id.ok_or_else(|| {
         ErrorKind::InputError(
-            "No compatible CurseForge update was found".to_string(),
+            "The selected CurseForge file has no verified version".to_string(),
         )
     })?;
-    if current_file_id == Some(latest.id) {
+    let current = get_file(project_id, current_file_id).await?;
+    let files = get_files(
+        project_id,
+        CurseForgeFilesRequest {
+            game_version: Some(game_version.clone()),
+            mod_loader_type: None,
+            game_version_type_id: None,
+            index: 0,
+            page_size: MAX_PAGE_SIZE,
+        },
+    )
+    .await?;
+    let Some(latest) = crate::state::instances::commands::curseforge_content_updates::select_update(
+        &files.files, &current, &game_version, mod_loader_type, update_channel,
+    ) else {
         return Ok(CurseForgeInstallResult::default());
-    }
+    };
 
     install_selected_file(
         instance_id,
@@ -5831,8 +5839,12 @@ pub async fn switch_installed_file_version(
             ON ref.content_entry_id = entry.id AND ref.provider = 'curseforge'
          INNER JOIN instance_content_sets content_set
             ON content_set.id = entry.content_set_id
+         INNER JOIN instances instance ON instance.id = file.instance_id
          WHERE file.instance_id = ? AND file.relative_path = ?
-         ORDER BY entry.modified_at DESC
+           AND content_set.id = instance.applied_content_set_id
+           AND ref.provider_release_id IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM instance_content_provider_refs origin WHERE origin.content_entry_id = entry.id AND origin.is_origin = 1 AND (origin.provider != 'curseforge' OR origin.provider_project_id != ref.provider_project_id))
+         ORDER BY ref.is_origin DESC, entry.modified_at DESC
          LIMIT 1",
     )
     .bind(instance_id)
@@ -5862,13 +5874,9 @@ pub async fn switch_installed_file_version(
         )?;
     let game_version = row.try_get::<String, _>("game_version")?;
     let loader = row.try_get::<String, _>("loader")?;
-    let mod_loader_type = match loader.as_str() {
-        "forge" => Some(1),
-        "fabric" => Some(4),
-        "quilt" => Some(5),
-        "neoforge" => Some(6),
-        _ => None,
-    };
+    let mod_loader_type = (project_type == "mod")
+        .then(|| loader_type(&loader))
+        .flatten();
 
     if current_file_id == Some(file_id) {
         return Ok(CurseForgeInstallResult::default());
@@ -5897,7 +5905,7 @@ async fn install_selected_file(
     game_version: String,
     mod_loader_type: Option<u32>,
 ) -> crate::Result<CurseForgeInstallResult> {
-    let result = install_file(CurseForgeInstallRequest {
+    let mut result = install_file(CurseForgeInstallRequest {
         instance_id: instance_id.to_string(),
         project_id,
         file_id,
@@ -5918,44 +5926,34 @@ async fn install_selected_file(
         expected_file_name: None,
     })
     .await?;
-    if ownership_kind
-        == crate::state::instances::ContentOwnershipKind::PackManaged
-        && let Some(installed) = result
-            .installed
-            .iter()
-            .find(|file| !file.dependency && file.project_id == project_id)
-    {
-        mark_pack_member_version_override(
-            instance_id,
-            &installed.relative_path,
-        )
-        .await?;
-    }
-    if let Some(new_path) = result
+    if let Some(installed) = result
         .installed
-        .iter()
-        .find(|file| {
-            !file.dependency
-                && file.project_id == project_id
-                && file.relative_path != relative_path
-        })
-        .map(|file| file.relative_path.clone())
+        .iter_mut()
+        .find(|file| !file.dependency && file.project_id == project_id)
     {
         let state = State::get().await?;
-        if crate::state::instances::commands::archive_project_file(
-            instance_id,
-            relative_path,
-            &new_path,
-            &state,
-        )
-        .await?
-        .is_none()
-        {
-            crate::api::instance::remove_project(instance_id, relative_path)
-                .await?;
-        }
+        installed.relative_path =
+            crate::state::instances::commands::finish_project_update(
+                instance_id,
+                relative_path,
+                &installed.relative_path,
+                &state,
+            )
+            .await?;
     }
     Ok(result)
+}
+
+fn content_install_source(
+    operation: crate::state::instances::ManualDownloadOperationKind,
+) -> ContentSourceKind {
+    if operation
+        == crate::state::instances::ManualDownloadOperationKind::ContentUpdate
+    {
+        ContentSourceKind::Local
+    } else {
+        ContentSourceKind::CurseForge
+    }
 }
 
 pub async fn recognize_instance_files(
@@ -7208,6 +7206,28 @@ async fn install_manual_download(
     let project_type = managed_project_type(&download.project_type)?;
     let target_folder = manual_download_target_folder(download, project_type)?;
     let state = State::get().await?;
+    let previous_content_path = if download.operation_kind
+        == crate::state::instances::ManualDownloadOperationKind::ContentUpdate
+    {
+        sqlx::query_scalar::<_, String>(
+            "SELECT file.relative_path FROM instance_content_entries entry
+             INNER JOIN instances instance
+                ON instance.applied_content_set_id = entry.content_set_id
+             INNER JOIN instance_files file ON file.id = entry.file_id
+             INNER JOIN instance_content_provider_refs ref
+                ON ref.content_entry_id = entry.id
+             WHERE instance.id = ? AND ref.provider = 'curseforge'
+                AND ref.provider_project_id = ? AND ref.is_origin = 1
+                AND file.missing = 0
+             ORDER BY entry.modified_at DESC LIMIT 1",
+        )
+        .bind(instance_id)
+        .bind(download.project_id.to_string())
+        .fetch_optional(&state.pool)
+        .await?
+    } else {
+        None
+    };
     let localized_candidate = if project_type == ProjectType::Mod {
         None
     } else {
@@ -7242,7 +7262,7 @@ async fn install_manual_download(
             sha1,
             size,
             project_type,
-            ContentSourceKind::CurseForge,
+            content_install_source(download.operation_kind),
             download.ownership_kind,
             CurseForgeProjectId::new(download.project_id)?,
             CurseForgeFileId::new(download.file_id)?,
@@ -7273,57 +7293,16 @@ async fn install_manual_download(
         relative_path = %relative_path,
         "Completed CurseForge pending manual download record"
     );
-    if download.ownership_kind
-        == crate::state::instances::ContentOwnershipKind::PackManaged
-        && download.operation_kind
-            == crate::state::instances::ManualDownloadOperationKind::ContentUpdate
-    {
-        mark_pack_member_version_override(instance_id, &relative_path).await?;
+    if let Some(previous_path) = previous_content_path {
+        return crate::state::instances::commands::finish_project_update(
+            instance_id,
+            &previous_path,
+            &relative_path,
+            &state,
+        )
+        .await;
     }
     Ok(relative_path)
-}
-
-async fn mark_pack_member_version_override(
-    instance_id: &str,
-    relative_path: &str,
-) -> crate::Result<()> {
-    let state = State::get().await?;
-    let _instance_lock = state.lock_instance_content(instance_id).await;
-    let content_set = crate::state::instances::adapters::sqlite::content_rows::get_applied_content_set(
-        instance_id,
-        &state.pool,
-    )
-    .await?
-    .ok_or_else(|| {
-        ErrorKind::InputError(
-            "Instance has no applied content set".to_string(),
-        )
-    })?;
-    let mut tx = state.pool.begin_with("BEGIN IMMEDIATE").await?;
-    let updated = sqlx::query(
-        "UPDATE instance_pack_members
-         SET override_kind = 'version', modified_at = ?
-         WHERE content_entry_id IN (
-            SELECT entry.id
-            FROM instance_content_entries entry
-            INNER JOIN instance_files file ON file.id = entry.file_id
-            WHERE entry.content_set_id = ? AND file.relative_path = ?
-         )",
-    )
-    .bind(chrono::Utc::now().timestamp())
-    .bind(&content_set.id)
-    .bind(relative_path)
-    .execute(&mut *tx)
-    .await?;
-    if updated.rows_affected() > 0 {
-        crate::state::instances::adapters::sqlite::content_rows::bump_content_set_revision_in_transaction(
-            &content_set.id,
-            &mut tx,
-        )
-        .await?;
-    }
-    tx.commit().await?;
-    Ok(())
 }
 
 fn manual_download_target_folder(
@@ -7351,34 +7330,6 @@ fn manual_download_target_folder(
         "CurseForge manual download has an invalid target folder".to_string(),
     )
     .into())
-}
-
-pub(crate) async fn select_latest_compatible_file(
-    project_id: u32,
-    game_version: Option<String>,
-    mod_loader_type: Option<u32>,
-    release_channel: Option<ReleaseChannel>,
-) -> crate::Result<Option<CurseForgeFile>> {
-    let response = get_files(
-        project_id,
-        CurseForgeFilesRequest {
-            game_version,
-            mod_loader_type,
-            game_version_type_id: None,
-            index: 0,
-            page_size: MAX_PAGE_SIZE,
-        },
-    )
-    .await?;
-
-    Ok(response.files.into_iter().find(|file| {
-        file.is_available
-            && match release_channel {
-                Some(ReleaseChannel::Release) => file.release_type == 1,
-                Some(ReleaseChannel::Beta) => file.release_type <= 2,
-                Some(ReleaseChannel::Alpha) | None => true,
-            }
-    }))
 }
 
 /// Why a dependency file was selected. This makes fallback provenance
@@ -7820,7 +7771,7 @@ fn dependency_release_rank(file: &CurseForgeFile) -> u8 {
 }
 
 /// Checks unfiltered fallback candidates against the instance target.
-fn file_matches_dependency_target(
+pub(crate) fn file_matches_dependency_target(
     file: &CurseForgeFile,
     game_version: Option<&str>,
     mod_loader_type: Option<u32>,
@@ -8073,16 +8024,26 @@ async fn persist_manual_download(
         == crate::state::instances::ContentOwnershipKind::PackManaged
     {
         let existing_id = sqlx::query_scalar::<_, String>(
-            "SELECT id FROM instance_pack_members
-             WHERE content_set_id = ? AND member_key = ?",
+            "SELECT member.id FROM instance_pack_members member
+             WHERE member.content_set_id = ?
+                AND (member.member_key = ? OR (? AND EXISTS (
+                    SELECT 1 FROM instance_content_provider_refs ref
+                    WHERE ref.content_entry_id = member.content_entry_id
+                        AND ref.provider = 'curseforge' AND ref.provider_project_id = ?
+                )))
+             ORDER BY (member.member_key = ?) DESC, member.id LIMIT 1",
         )
         .bind(&content_set.id)
         .bind(&member_key)
+        .bind(download.operation_kind == crate::state::instances::ManualDownloadOperationKind::ContentUpdate)
+        .bind(download.project_id.to_string())
+        .bind(&member_key)
         .fetch_optional(&mut *tx)
         .await?;
-        if download.operation_kind
-            == crate::state::instances::ManualDownloadOperationKind::PackUpdate
-        {
+        if matches!(download.operation_kind,
+            crate::state::instances::ManualDownloadOperationKind::PackUpdate
+            | crate::state::instances::ManualDownloadOperationKind::ContentUpdate
+        ) {
             existing_id
         } else {
             let member_id = existing_id.unwrap_or_else(|| {
@@ -8436,6 +8397,7 @@ struct DownloadInstalledFileRequest<'a> {
     file_id: u32,
     project_slug: &'a str,
     ownership_kind: crate::state::instances::ContentOwnershipKind,
+    source_kind: ContentSourceKind,
     download_metrics: Option<&'a CurseForgeDownloadMetrics>,
     defer_persistence: bool,
     verification_tx: Option<&'a mpsc::Sender<CurseForgeVerificationTask>>,
@@ -8935,6 +8897,7 @@ async fn download_installed_file(
         file_id,
         project_slug,
         ownership_kind,
+        source_kind,
         download_metrics,
         defer_persistence,
         verification_tx,
@@ -9058,6 +9021,7 @@ async fn download_installed_file(
         file,
         project_type,
         ownership_kind,
+        source_kind,
         &state,
     )
     .await;
@@ -9093,29 +9057,38 @@ struct VerifiedInstalledCurseForgeFile {
     pending_completion: CurseForgePendingCompletionProof,
 }
 
-async fn read_curseforge_verification_chunk(
-    file: &mut tokio::fs::File,
+fn read_curseforge_verification_chunk(
+    file: &mut std::fs::File,
     buffer: &mut [u8],
     cancellation: Option<&CancellationToken>,
 ) -> crate::Result<usize> {
-    match cancellation {
-        Some(cancellation) => tokio::select! {
-            biased;
-            _ = cancellation.cancelled() => Err(ErrorKind::OtherError(
-                "CurseForge fingerprint verification canceled".to_string(),
-            ).into()),
-            result = file.read(buffer) => Ok(result?),
-        },
-        None => Ok(file.read(buffer).await?),
+    if cancellation.is_some_and(CancellationToken::is_cancelled) {
+        return Err(ErrorKind::OtherError(
+            "CurseForge fingerprint verification canceled".to_string(),
+        )
+        .into());
     }
+    Ok(file.read(buffer)?)
 }
 
-async fn fingerprint_and_sha1_file(
+pub(crate) async fn fingerprint_and_sha1_file(
+    path: &Path,
+    cancellation: Option<&CancellationToken>,
+) -> crate::Result<(u64, String, u32)> {
+    let path = path.to_path_buf();
+    let cancellation = cancellation.cloned();
+    tokio::task::spawn_blocking(move || {
+        fingerprint_and_sha1_file_blocking(&path, cancellation.as_ref())
+    })
+    .await?
+}
+
+fn fingerprint_and_sha1_file_blocking(
     path: &Path,
     cancellation: Option<&CancellationToken>,
 ) -> crate::Result<(u64, String, u32)> {
     const BUFFER_SIZE: usize = 256 * 1024;
-    let mut file = tokio::fs::File::open(path).await?;
+    let mut file = std::fs::File::open(path)?;
     let mut buffer = vec![0_u8; BUFFER_SIZE];
     let mut sha1 = sha1_smol::Sha1::new();
     let mut size = 0_u64;
@@ -9125,8 +9098,7 @@ async fn fingerprint_and_sha1_file(
             &mut file,
             &mut buffer,
             cancellation,
-        )
-        .await?;
+        )?;
         if read == 0 {
             break;
         }
@@ -9139,7 +9111,7 @@ async fn fingerprint_and_sha1_file(
             .count() as u64;
     }
 
-    let mut file = tokio::fs::File::open(path).await?;
+    file.rewind()?;
     let mut fingerprint =
         CurseForgeFingerprintHasher::new(normalized_size as u32);
     loop {
@@ -9147,8 +9119,7 @@ async fn fingerprint_and_sha1_file(
             &mut file,
             &mut buffer,
             cancellation,
-        )
-        .await?;
+        )?;
         if read == 0 {
             break;
         }
@@ -9223,6 +9194,7 @@ async fn record_installed_curseforge_file(
     file: &CurseForgeFile,
     project_type: ProjectType,
     ownership_kind: crate::state::instances::ContentOwnershipKind,
+    source_kind: ContentSourceKind,
     state: &State,
 ) -> crate::Result<()> {
     let verified =
@@ -9239,7 +9211,7 @@ async fn record_installed_curseforge_file(
                 &verified.sha1,
                 verified.size,
                 project_type,
-                ContentSourceKind::CurseForge,
+                source_kind,
                 ownership_kind,
                 Some(&provider_ref),
                 true,
@@ -9256,7 +9228,7 @@ async fn record_installed_curseforge_file(
                 &verified.sha1,
                 verified.size,
                 project_type,
-                ContentSourceKind::CurseForge,
+                source_kind,
                 ownership_kind,
                 CurseForgeProjectId::new(file.mod_id)?,
                 CurseForgeFileId::new(file.id)?,
@@ -11182,6 +11154,124 @@ mod tests {
         assert!(file.modules.is_empty());
     }
 
+    fn fingerprint_response_fixture() -> Value {
+        let file = stage8_curseforge_file(
+            123,
+            456,
+            "pack-member.jar",
+            42,
+            vec![CurseForgeFileHash {
+                value: "a".repeat(40),
+                algo: 1,
+            }],
+            789,
+        );
+        json!({
+            "data": {
+                "isCacheBuilt": true,
+                "exactMatches": [{
+                    "id": 123,
+                    "file": file,
+                    "latestFiles": [file]
+                }],
+                "exactFingerprints": [789],
+                "partialMatches": [],
+                "partialMatchFingerprints": {},
+                "installedFingerprints": [789],
+                "unmatchedFingerprints": [987]
+            }
+        })
+    }
+
+    #[test]
+    fn fingerprint_response_accepts_null_and_missing_lists() {
+        for field in [
+            "exactMatches",
+            "exactFingerprints",
+            "partialMatches",
+            "installedFingerprints",
+            "unmatchedFingerprints",
+        ] {
+            for value in [None, Some(Value::Null), Some(json!([]))] {
+                let mut input = fingerprint_response_fixture();
+                if let Some(value) = value {
+                    input["data"][field] = value;
+                } else {
+                    input["data"].as_object_mut().unwrap().remove(field);
+                }
+                let bytes = serde_json::to_vec(&input).unwrap();
+                let response: CurseForgeResponse<CurseForgeFingerprintResult> =
+                    serde_json::from_slice(&bytes).unwrap_or_else(|error| {
+                        panic!("fingerprint field {field}: {error}")
+                    });
+                let normalized = serde_json::to_value(&response.data).unwrap();
+                assert_eq!(normalized[field], json!([]));
+                if field != "exactMatches" {
+                    assert_eq!(response.data.exact_matches.len(), 1);
+                    assert_eq!(response.data.exact_matches[0].file.id, 456);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fingerprint_response_preserves_matches_with_null_latest_files() {
+        for value in [None, Some(Value::Null), Some(json!([]))] {
+            let mut input = fingerprint_response_fixture();
+            let matched = &mut input["data"]["exactMatches"][0];
+            if let Some(value) = value {
+                matched["latestFiles"] = value;
+            } else {
+                matched.as_object_mut().unwrap().remove("latestFiles");
+            }
+            let bytes = serde_json::to_vec(&input).unwrap();
+            let response: CurseForgeResponse<CurseForgeFingerprintResult> =
+                serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(response.data.exact_matches.len(), 1);
+            let matched = &response.data.exact_matches[0];
+            assert_eq!(matched.id, 123);
+            assert_eq!(matched.file.id, 456);
+            assert_eq!(matched.file.file_length, 42);
+            assert_eq!(matched.file.hashes[0].value, "a".repeat(40));
+            assert!(matched.latest_files.is_empty());
+            assert_eq!(response.data.exact_fingerprints, vec![789]);
+            assert_eq!(response.data.installed_fingerprints, vec![789]);
+            assert_eq!(response.data.unmatched_fingerprints, vec![987]);
+        }
+    }
+
+    #[test]
+    fn fingerprint_response_preserves_lists_and_rejects_wrong_types() {
+        let input = fingerprint_response_fixture();
+        let response: CurseForgeResponse<CurseForgeFingerprintResult> =
+            serde_json::from_value(input.clone()).unwrap();
+        assert_eq!(response.data.exact_matches[0].latest_files[0].id, 456);
+        for field in [
+            "exactMatches",
+            "exactFingerprints",
+            "partialMatches",
+            "installedFingerprints",
+            "unmatchedFingerprints",
+            "latestFiles",
+        ] {
+            for invalid in [json!({}), json!("invalid"), json!(42)] {
+                let mut invalid_input = input.clone();
+                if field == "latestFiles" {
+                    invalid_input["data"]["exactMatches"][0][field] = invalid;
+                } else {
+                    invalid_input["data"][field] = invalid;
+                }
+                assert!(
+                    serde_json::from_value::<
+                        CurseForgeResponse<CurseForgeFingerprintResult>,
+                    >(invalid_input)
+                    .is_err(),
+                    "invalid fingerprint field {field} must be rejected"
+                );
+            }
+        }
+    }
+
     #[test]
     fn fingerprint_ignores_curseforge_whitespace() {
         assert_eq!(
@@ -11240,6 +11330,84 @@ mod tests {
             .await
             .unwrap_err();
         assert!(error.to_string().contains("canceled"));
+    }
+
+    #[tokio::test]
+    #[ignore = "manual comparison of serial and bounded parallel content hashing"]
+    async fn benchmark_content_hash_parallelism() {
+        use futures::TryStreamExt;
+        use std::time::Instant;
+
+        let directory = tempfile::tempdir().unwrap();
+        let mut paths = Vec::new();
+        let mut total_bytes = 0;
+        for index in 0..32 {
+            let path = directory.path().join(format!("mod-{index}.jar"));
+            let bytes = (0..512 * 1024 + index)
+                .map(|offset| ((offset * 31 + index) % 251) as u8)
+                .collect::<Vec<_>>();
+            total_bytes += bytes.len();
+            crate::util::io::write(&path, &bytes).await.unwrap();
+            paths.push(path);
+        }
+        let workers = std::thread::available_parallelism()
+            .map(usize::from)
+            .unwrap_or(1)
+            .clamp(1, 4);
+        for fingerprint in [false, true] {
+            let mut expected = None;
+            let mut serial = Vec::new();
+            let mut parallel = Vec::new();
+            for round in 0..4 {
+                for concurrency in [1, workers] {
+                    let started = Instant::now();
+                    let jobs = paths
+                        .iter()
+                        .cloned()
+                        .map(|path| async move {
+                            if fingerprint {
+                                fingerprint_and_sha1_file(&path, None).await
+                            } else {
+                                sha1_file_async(&path)
+                                    .await
+                                    .map(|(size, sha1)| (size, sha1, 0))
+                            }
+                        })
+                        .collect::<Vec<_>>();
+                    let results: Vec<_> = stream::iter(jobs)
+                        .buffered(concurrency)
+                        .try_collect()
+                        .await
+                        .unwrap();
+                    let elapsed = started.elapsed().as_secs_f64();
+                    if let Some(expected) = expected.as_ref() {
+                        assert_eq!(&results, expected);
+                    } else {
+                        expected = Some(results);
+                    }
+                    if round > 0 {
+                        if concurrency == 1 {
+                            serial.push(elapsed);
+                        } else {
+                            parallel.push(elapsed);
+                        }
+                    }
+                }
+            }
+            if workers == 1 {
+                eprintln!("Only one hashing worker is available");
+                continue;
+            }
+            serial.sort_by(f64::total_cmp);
+            parallel.sort_by(f64::total_cmp);
+            eprintln!(
+                "CONTENT_HASH_BENCH fingerprint={fingerprint} files={} bytes={total_bytes} workers={workers} serial_ms={:.1} parallel_ms={:.1} speedup={:.2}",
+                paths.len(),
+                serial[1] * 1000.0,
+                parallel[1] * 1000.0,
+                serial[1] / parallel[1]
+            );
+        }
     }
 
     #[test]
@@ -12054,6 +12222,239 @@ mod tests {
 
     #[cfg(not(feature = "tauri"))]
     #[tokio::test]
+    async fn curseforge_content_updates_replace_mod_and_preserve_pack_defaults()
+    {
+        verify_pack_member_content_update(ProjectType::Mod, false, false).await;
+    }
+
+    #[cfg(not(feature = "tauri"))]
+    #[tokio::test]
+    async fn curseforge_content_updates_import_resource_and_preserve_pack_defaults()
+     {
+        verify_pack_member_content_update(
+            ProjectType::ResourcePack,
+            true,
+            false,
+        )
+        .await;
+    }
+
+    #[cfg(not(feature = "tauri"))]
+    #[tokio::test]
+    async fn curseforge_content_updates_replace_disabled_file_with_same_name() {
+        verify_pack_member_content_update(ProjectType::Mod, false, true).await;
+    }
+
+    #[cfg(not(feature = "tauri"))]
+    async fn verify_pack_member_content_update(
+        project_type: ProjectType,
+        manual: bool,
+        same_name: bool,
+    ) {
+        use crate::state::instances::{
+            ContentOwnershipKind, ManualDownloadOperationKind,
+            PackMemberMaterializationState, PackMemberOverrideKind,
+            adapters::sqlite::content_rows,
+        };
+
+        let (state, instance_id) =
+            create_stage6_instance("content update").await;
+        let content_set =
+            content_rows::get_applied_content_set(&instance_id, &state.pool)
+                .await
+                .unwrap()
+                .unwrap();
+        let instance_path = crate::api::instance::get_full_path(&instance_id)
+            .await
+            .unwrap();
+        let extension = if project_type == ProjectType::Mod {
+            "jar"
+        } else {
+            "zip"
+        };
+        let original_path = format!(
+            "{}/pack-old.{extension}.disabled",
+            project_type.get_folder()
+        );
+        let original_bytes = b"original pack content";
+        crate::util::io::write(
+            instance_path.join(&original_path),
+            original_bytes,
+        )
+        .await
+        .unwrap();
+        let original_sha1 = sha1_smol::Sha1::from(original_bytes).hexdigest();
+        let original_file = stage8_curseforge_file(
+            41,
+            4101,
+            &format!("pack-old.{extension}"),
+            original_bytes.len() as u64,
+            vec![CurseForgeFileHash {
+                value: original_sha1.clone(),
+                algo: 1,
+            }],
+            0,
+        );
+        record_installed_curseforge_file(
+            &instance_id,
+            &original_path,
+            &instance_path.join(&original_path),
+            &original_file,
+            project_type,
+            ContentOwnershipKind::PackManaged,
+            ContentSourceKind::CurseForge,
+            &state,
+        )
+        .await
+        .unwrap();
+        let original =
+            content_rows::get_pack_members(&content_set.id, &state.pool)
+                .await
+                .unwrap()
+                .remove(0);
+
+        let updated_bytes = b"updated pack content";
+        let updated_sha1 = sha1_smol::Sha1::from(updated_bytes).hexdigest();
+        let updated_name = format!(
+            "pack-{}.{extension}",
+            if same_name { "old" } else { "new" }
+        );
+        let updated_path =
+            format!("{}/{}", project_type.get_folder(), updated_name);
+        let updated = if manual {
+            let mut download =
+                stage6_manual_download(41, 4102, &updated_name, updated_bytes);
+            download.operation_kind =
+                ManualDownloadOperationKind::ContentUpdate;
+            download.project_type = project_type.get_name().to_string();
+            download.target_folder = project_type.get_folder().to_string();
+            persist_manual_download(&instance_id, &download)
+                .await
+                .unwrap();
+            let pending_member =
+                content_rows::get_pack_members(&content_set.id, &state.pool)
+                    .await
+                    .unwrap()
+                    .remove(0);
+            assert_eq!(
+                pending_member.content_entry_id,
+                original.content_entry_id
+            );
+            assert_eq!(pending_member.expected_sha1, original.expected_sha1);
+            assert_eq!(
+                pending_member.provider_release_id,
+                original.provider_release_id
+            );
+            assert_eq!(
+                pending_member.materialization_state,
+                PackMemberMaterializationState::Present
+            );
+            let download_dir = tempfile::tempdir().unwrap();
+            let source = download_dir.path().join(&updated_name);
+            crate::util::io::write(&source, updated_bytes)
+                .await
+                .unwrap();
+            install_manual_download(
+                &instance_id,
+                &download,
+                &source,
+                updated_bytes.len() as u64,
+                &updated_sha1,
+            )
+            .await
+            .unwrap()
+        } else {
+            crate::util::io::write(
+                instance_path.join(&updated_path),
+                updated_bytes,
+            )
+            .await
+            .unwrap();
+            let file = stage8_curseforge_file(
+                41,
+                4102,
+                &updated_name,
+                updated_bytes.len() as u64,
+                vec![CurseForgeFileHash {
+                    value: updated_sha1.clone(),
+                    algo: 1,
+                }],
+                0,
+            );
+            record_installed_curseforge_file(
+                &instance_id,
+                &updated_path,
+                &instance_path.join(&updated_path),
+                &file,
+                project_type,
+                ContentOwnershipKind::PackManaged,
+                content_install_source(
+                    ManualDownloadOperationKind::ContentUpdate,
+                ),
+                &state,
+            )
+            .await
+            .unwrap();
+            crate::state::instances::commands::finish_project_update(
+                &instance_id,
+                &original_path,
+                &updated_path,
+                &state,
+            )
+            .await
+            .unwrap()
+        };
+
+        assert_eq!(updated, format!("{updated_path}.disabled"));
+        if !same_name {
+            assert!(!instance_path.join(&original_path).exists());
+        }
+        assert!(!instance_path.join(&updated_path).exists());
+        assert_eq!(
+            crate::util::io::read(instance_path.join(&updated))
+                .await
+                .unwrap(),
+            updated_bytes
+        );
+        assert!(
+            content_rows::get_pending_manual_downloads(
+                &instance_id,
+                &state.pool
+            )
+            .await
+            .unwrap()
+            .is_empty()
+        );
+        let members =
+            content_rows::get_pack_members(&content_set.id, &state.pool)
+                .await
+                .unwrap();
+        assert_eq!(members.len(), 1);
+        let member = &members[0];
+        assert_eq!(member.id, original.id);
+        assert_ne!(member.content_entry_id, original.content_entry_id);
+        assert_eq!(
+            member.expected_relative_path,
+            original.expected_relative_path
+        );
+        assert_eq!(member.expected_sha1, Some(original_sha1));
+        assert_eq!(member.provider_release_id.as_deref(), Some("4101"));
+        assert_eq!(member.override_kind, PackMemberOverrideKind::Version);
+        let target = content_rows::get_content_mutation_target(
+            &instance_id,
+            &member.id,
+            &state.pool,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(target.relative_path.as_deref(), Some(updated.as_str()));
+        assert_eq!(target.provider_release_id.as_deref(), Some("4102"));
+        crate::api::instance::remove(&instance_id).await.unwrap();
+    }
+
+    #[cfg(not(feature = "tauri"))]
+    #[tokio::test]
     async fn curseforge_automatic_sha1_record_can_complete_pending() {
         let (state, instance_id) =
             create_stage6_instance("automatic SHA1").await;
@@ -12089,6 +12490,7 @@ mod tests {
             &file,
             ProjectType::Mod,
             crate::state::instances::ContentOwnershipKind::PackManaged,
+            ContentSourceKind::CurseForge,
             &state,
         )
         .await
@@ -12134,6 +12536,7 @@ mod tests {
             &file,
             ProjectType::Mod,
             crate::state::instances::ContentOwnershipKind::PackManaged,
+            ContentSourceKind::CurseForge,
             &state,
         )
         .await
@@ -12179,6 +12582,7 @@ mod tests {
             &file,
             ProjectType::Mod,
             crate::state::instances::ContentOwnershipKind::PackManaged,
+            ContentSourceKind::CurseForge,
             &state,
         )
         .await

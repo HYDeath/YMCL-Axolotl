@@ -2662,6 +2662,15 @@
 	"app.instance.dependencies.zoom-out": {
 		"message": "缩小"
 	},
+	"app.instance.dependencies.focus-relationships": {
+		"message": "只看此项关系"
+	},
+	"app.instance.dependencies.all-relationships": {
+		"message": "查看全部关系"
+	},
+	"app.instance.dependencies.clear-selection": {
+		"message": "关闭详情"
+	},
 	"app.instance.disable-selected": {
 		"message": "禁用所选项"
 	},
@@ -2989,6 +2998,12 @@
 	"app.instance.mods.bulk-update.resolving-versions": {
 		"message": "正在解析版本……"
 	},
+	"app.instance.mods.check-updates": {
+		"message": "检查 Mod 和资源更新"
+	},
+	"app.instance.mods.checking-updates": {
+		"message": "正在检查更新……"
+	},
 	"app.instance.mods.content-refresh-warning.body": {
 		"message": "本地内容仍然完整且可正常管理，名称、图标或更新信息可能暂时不可用。"
 	},
@@ -3015,6 +3030,9 @@
 	},
 	"app.instance.mods.missing-files-warning.title": {
 		"message": "整合包文件缺失"
+	},
+	"app.instance.mods.no-updates": {
+		"message": "未发现已识别 Mod 和资源的兼容更新。"
 	},
 	"app.instance.mods.orphaned-dependencies.body": {
 		"message": "以下前置已不再被其他内容需要，且不会被自动删除：{list}"
@@ -3103,11 +3121,17 @@
 	"app.instance.mods.toggle-dependencies.will-enable": {
 		"message": "以下内容将同时启用："
 	},
-	"app.instance.mods.update-added-content": {
-		"message": "更新后装内容"
+	"app.instance.mods.update-content": {
+		"message": "更新 Mod 和资源"
 	},
-	"app.instance.mods.update-added-content.description": {
-		"message": "仅更新整合包安装后添加的内容，不会更改整合包自带文件。"
+	"app.instance.mods.update-content.description": {
+		"message": "将已安装的 Mod 和资源更新到最新兼容版本，包括整合包分组内的文件。"
+	},
+	"app.instance.mods.updates-available": {
+		"message": "发现 {count, number} 个 Mod 或资源可更新。"
+	},
+	"app.instance.mods.updates-checked": {
+		"message": "{name} 的更新检查已完成"
 	},
 	"app.instance.never-played": {
 		"message": "从未游玩"
@@ -6260,7 +6284,7 @@
 		"message": "主操作台"
 	},
 	"app.onboarding.instance-tabs.description": {
-		"message": "内容会随后台扫描逐步显示。设置中可启用增量备份并预览恢复改动；导出支持 MRPACK、CurseForge 和 ZIP。"
+		"message": "内容会随后台扫描逐步显示。在「内容」页检查 Mod 和资源的兼容更新后，可单独更新或一键更新全部可更新文件，包括整合包内的内容。设置中可启用增量备份并预览恢复改动；导出支持 MRPACK、CurseForge 和 ZIP。"
 	},
 	"app.onboarding.instance-tabs.title": {
 		"message": "剩下的工作台"
@@ -18207,6 +18231,24 @@
 	},
 	"app.ymcl.landing.retry": {
 		"message": "重试"
+	},
+	"app.ymcl.landing.error.network": {
+		"message": "下载连接中断，请检查网络后重试，或切换服务器。"
+	},
+	"app.ymcl.landing.error.auth": {
+		"message": "域登录状态已失效或访问权限不足，请重新登录后重试。"
+	},
+	"app.ymcl.landing.error.space": {
+		"message": "磁盘空间不足，请清理空间后重试。"
+	},
+	"app.ymcl.landing.error.generic": {
+		"message": "此服务器暂时无法准备，请重试或切换服务器，可查看错误详情。"
+	},
+	"app.ymcl.landing.error.details": {
+		"message": "错误详情"
+	},
+	"app.ymcl.landing.error.title": {
+		"message": "错误详情 · {server}"
 	},
 	"app.ymcl.landing.select-server": {
 		"message": "选择服务器"

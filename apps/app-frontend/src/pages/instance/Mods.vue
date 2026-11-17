@@ -256,7 +256,12 @@ import { useWorldDatapacks } from '@/composables/useWorldDatapacks'
 import { trackEvent } from '@/helpers/analytics'
 import { get_project_versions, get_version, get_version_many } from '@/helpers/cache.js'
 import { dependencyRefMatchesContentItem } from '@/helpers/content-dependencies'
-import { applyContentItemUpdates, matchesContentItem } from '@/helpers/content-item-state'
+import {
+	applyContentItemUpdates,
+	contentItemProvider,
+	contentItemReference,
+	matchesContentItem,
+} from '@/helpers/content-item-state'
 import { lookupContentWikiIds, translateContentItemTitles } from '@/helpers/content-search'
 import { type CurseForgeFile, getCurseForgeChangelog } from '@/helpers/curseforge'
 import {
@@ -335,6 +340,27 @@ const messages = defineMessages({
 		id: 'app.instance.mods.content-type-project',
 		defaultMessage: 'project',
 	},
+	checkContentUpdates: {
+		id: 'app.instance.mods.check-updates',
+		defaultMessage: 'Check mod and resource updates',
+	},
+	checkingContentUpdates: {
+		id: 'app.instance.mods.checking-updates',
+		defaultMessage: 'Checking updates…',
+	},
+	contentUpdatesChecked: {
+		id: 'app.instance.mods.updates-checked',
+		defaultMessage: 'Update check complete for {name}',
+	},
+	contentUpdatesAvailable: {
+		id: 'app.instance.mods.updates-available',
+		defaultMessage:
+			'{count, plural, one {# mod or resource update is available.} other {# mod and resource updates are available.}}',
+	},
+	noContentUpdates: {
+		id: 'app.instance.mods.no-updates',
+		defaultMessage: 'No compatible updates found for recognized mods and resources.',
+	},
 	bulkUpdateResolvingVersions: {
 		id: 'app.instance.mods.bulk-update.resolving-versions',
 		defaultMessage: 'Resolving versions...',
@@ -347,14 +373,14 @@ const messages = defineMessages({
 		id: 'app.instance.mods.bulk-update.finishing',
 		defaultMessage: 'Finishing update...',
 	},
-	updateAddedContent: {
-		id: 'app.instance.mods.update-added-content',
-		defaultMessage: 'Update added content',
+	updateContent: {
+		id: 'app.instance.mods.update-content',
+		defaultMessage: 'Update mods and resources',
 	},
-	updateAddedContentDescription: {
-		id: 'app.instance.mods.update-added-content.description',
+	updateContentDescription: {
+		id: 'app.instance.mods.update-content.description',
 		defaultMessage:
-			'Updates only content added after the modpack was installed. Modpack files are not changed.',
+			'Updates installed mods and resources to their latest compatible versions, including files in the modpack group.',
 	},
 	contentRefreshWarningTitle: {
 		id: 'app.instance.mods.content-refresh-warning.title',
@@ -554,7 +580,7 @@ watch(projects, (newProjects) => {
 })
 
 function getMcmodLookup(item: ContentItem) {
-	const provider = item.origin_provider ?? item.provider_refs[0]?.provider
+	const provider = contentItemProvider(item)
 	const slug = item.project?.slug
 	if (!slug || (provider !== 'modrinth' && provider !== 'curseforge')) return null
 
@@ -840,7 +866,7 @@ function duplicateModKey(item: ContentItem): string | null {
 		return item.project?.slug ? `local:${item.project.slug}${scope}` : null
 	}
 
-	const provider = item.origin_provider ?? item.provider_refs[0]?.provider
+	const provider = contentItemProvider(item)
 	if (!provider) return null
 	const normalizedProjectId =
 		provider === 'curseforge' && projectId.startsWith('curseforge:')
@@ -942,6 +968,8 @@ watch(
 
 const isModpackUpdating = ref(false)
 const isBulkOperating = ref(false)
+const checkingContentUpdates = ref(false)
+let contentUpdateCheckController: AbortController | undefined
 const isInstanceBusy = computed(() => props.instance?.install_stage !== 'installed')
 let contentRequestGeneration = 0
 
@@ -1242,10 +1270,10 @@ function parseCurseForgeProjectId(projectId: string): number | null {
 }
 
 function getCurseForgeProjectIdForItem(item: ContentItem | null | undefined): number | null {
-	if (!item || item.origin_provider !== 'curseforge') return null
+	if (!item || contentItemProvider(item) !== 'curseforge') return null
 
-	const reference = item.provider_refs?.find((ref) => ref.provider === 'curseforge')
-	if (reference) {
+	const reference = contentItemReference(item)
+	if (reference?.provider === 'curseforge') {
 		return reference.project_id
 	}
 
@@ -1319,8 +1347,8 @@ async function getUpdaterProjectVersions(
 	const itemCurseForgeProjectId = getCurseForgeProjectIdForItem(item)
 	const curseForgeProjectId = itemCurseForgeProjectId ?? parseCurseForgeProjectId(projectId)
 	const useCurseForge =
-		item?.origin_provider === 'curseforge' ||
-		isCurseForgeLinkedModpack.value ||
+		contentItemProvider(item) === 'curseforge' ||
+		(!item && isCurseForgeLinkedModpack.value) ||
 		projectId.startsWith('curseforge:')
 	if (useCurseForge) {
 		if (curseForgeProjectId == null) return []
@@ -1922,15 +1950,19 @@ async function bulkUpdateAllProjects(onProgress?: (status: BulkOperationStatus) 
 				waiting: true,
 			})
 		}
-		const plan = await plan_content_updates(props.instance.id, 'user_added')
+		const plan = await plan_content_updates(props.instance.id, 'all')
+		onProgress?.({
+			message: formatMessage(commonMessages.updatingLabel),
+			total: plan.actions.length,
+			waiting: true,
+		})
 		await apply_content_update_plan(plan.id)
-
-		await refreshContentState('bypass')
 	} catch (err) {
 		handleError(err as Error)
 		throw err
 	} finally {
 		onProgress?.({ message: formatMessage(messages.bulkUpdateFinishing) })
+		await refreshContentState('bypass')
 	}
 }
 
@@ -2154,6 +2186,58 @@ async function refreshContentState(cacheBehaviour?: CacheBehaviour) {
 	await initProjects(cacheBehaviour)
 }
 
+async function checkContentUpdates() {
+	if (
+		checkingContentUpdates.value ||
+		props.offline ||
+		isInstanceBusy.value ||
+		isBulkOperating.value ||
+		activeContentOperationKeys.value.size > 0
+	) {
+		return
+	}
+
+	checkingContentUpdates.value = true
+	const instanceId = props.instance.id
+	const instanceName = props.instance.name
+	const controller = new AbortController()
+	contentUpdateCheckController = controller
+	try {
+		const contentData = await loadInstanceContentData(instanceId, 'bypass', undefined, {
+			signal: controller.signal,
+			checkUpdates: true,
+		})
+		if (!contentData || isUnmounted || props.instance.id !== instanceId || isInstanceBusy.value)
+			return
+		await translateContentData(contentData)
+		if (isUnmounted || props.instance.id !== instanceId || isInstanceBusy.value) return
+		if (!applyContentData(contentData)) return
+		if (contentData.snapshot.warnings.length > 0) {
+			throw new Error(contentData.snapshot.warnings.map((warning) => warning.message).join('\n'))
+		}
+		const count = [...contentData.contentItems, ...contentData.linkedContentItems].filter(
+			(item) => !isWorldSaveContentItem(item) && item.update != null,
+		).length
+		addNotification({
+			type: 'success',
+			title: formatMessage(messages.contentUpdatesChecked, {
+				name: instanceName,
+			}),
+			text: formatMessage(
+				count > 0 ? messages.contentUpdatesAvailable : messages.noContentUpdates,
+				{
+					count,
+				},
+			),
+		})
+	} catch (error) {
+		if (!isUnmounted && props.instance.id === instanceId) handleError(error as Error)
+	} finally {
+		checkingContentUpdates.value = false
+		contentUpdateCheckController = undefined
+	}
+}
+
 watch(
 	() => installRevisionByInstance.value.get(props.instance.id) ?? 0,
 	async (revision) => {
@@ -2275,11 +2359,7 @@ function isCurseForgeUpdaterRequest() {
 		return props.instance?.link?.type === 'curseforge_modpack'
 	}
 	const item = updatingProject.value
-	return (
-		item?.origin_provider === 'curseforge' ||
-		!!item?.project?.id.startsWith('curseforge:') ||
-		item?.provider_refs?.some((ref) => ref.provider === 'curseforge')
-	)
+	return contentItemProvider(item) === 'curseforge' || !!item?.project?.id.startsWith('curseforge:')
 }
 
 async function fetchAndSpliceCurseForgeVersion(
@@ -2529,8 +2609,20 @@ function getOverflowOptions(item: ContentItem): OverflowMenuOption[] {
 function openSchematicInWorkshop(item: ContentItem) {
 	void router.push({
 		name: 'Schematic workshop',
-		query: { instance: props.instance.id, path: item.file_path ?? item.file_name },
+		query: {
+			instance: props.instance.id,
+			path: item.file_path ?? item.file_name,
+		},
 	})
+}
+
+async function translateContentData(contentData: InstanceContentData) {
+	const [contentItems, linkedContentItems] = await Promise.all([
+		translateContentItemTitles(contentData.contentItems, i18n.global.locale.value),
+		translateContentItemTitles(contentData.linkedContentItems, i18n.global.locale.value),
+	])
+	contentData.contentItems = contentItems
+	contentData.linkedContentItems = linkedContentItems
 }
 
 async function initProjects(cacheBehaviour?: CacheBehaviour) {
@@ -2560,16 +2652,7 @@ async function initProjects(cacheBehaviour?: CacheBehaviour) {
 		return
 	}
 	try {
-		if (contentData.contentItems) {
-			contentData.contentItems = await translateContentItemTitles(
-				contentData.contentItems,
-				i18n.global.locale.value,
-			)
-		}
-		contentData.linkedContentItems = await translateContentItemTitles(
-			contentData.linkedContentItems,
-			i18n.global.locale.value,
-		)
+		await translateContentData(contentData)
 	} catch (error) {
 		if (isCurrentContentRequest(instanceId, generation)) {
 			handleError(error as Error)
@@ -2778,7 +2861,6 @@ provideContentManager({
 
 		return null
 	}),
-	isPackLocked,
 	isBusy: isInstanceBusy,
 	isBulkOperating,
 	skipNonEssentialWarnings,
@@ -2807,15 +2889,24 @@ provideContentManager({
 		}
 	},
 	getDeleteDependencyWarning,
-	refresh: () => refreshContentState('bypass'),
+	refresh: checkContentUpdates,
+	refreshLabel: formatMessage(messages.checkContentUpdates),
+	refreshingLabel: formatMessage(messages.checkingContentUpdates),
+	refreshDisabled: computed(
+		() =>
+			props.offline ||
+			isInstanceBusy.value ||
+			isBulkOperating.value ||
+			activeContentOperationKeys.value.size > 0,
+	),
 	browse: handleBrowseContent,
 	uploadFiles: handleUploadFiles,
 	hasUpdateSupport: true,
 	updateItem: handleUpdate,
 	rollbackItem: handleRollbackContent,
 	bulkUpdateAll: bulkUpdateAllProjects,
-	bulkUpdateAllLabel: formatMessage(messages.updateAddedContent),
-	bulkUpdateAllDescription: formatMessage(messages.updateAddedContentDescription),
+	bulkUpdateAllLabel: formatMessage(messages.updateContent),
+	bulkUpdateAllDescription: formatMessage(messages.updateContentDescription),
 	bulkUpdateIncludesModpack: false,
 	bulkUpdateItem: updateProject,
 	updateModpack: props.isServerInstance ? undefined : handleModpackUpdate,
@@ -2837,17 +2928,9 @@ provideContentManager({
 			item.instanceEntryId,
 			item.file_path,
 		)
-		const effectiveProvider = item.origin_provider ?? item.provider_refs?.[0]?.provider ?? null
+		const effectiveProvider = contentItemProvider(item)
 
-		const curseForgeProjectId =
-			effectiveProvider === 'curseforge'
-				? item.provider_refs
-						?.find(
-							(ref): ref is { provider: 'curseforge'; project_id: number } =>
-								ref.provider === 'curseforge' && typeof ref.project_id === 'number',
-						)
-						?.project_id.toString()
-				: undefined
+		const curseForgeProjectId = getCurseForgeProjectIdForItem(item)?.toString()
 
 		const projectLink =
 			effectiveProvider && item.project?.id && !item.project.id.startsWith('local:')
@@ -2923,9 +3006,7 @@ provideContentManager({
 						? formatMessage(messages.packMemberRemoved)
 						: null,
 			toggleDisabled: item.instanceCapabilities?.canToggle === false,
-			hideSwitchVersion:
-				(isPackLocked.value && item.instanceOwnershipKind === 'pack_managed') ||
-				item.instanceCapabilities?.canChangeVersion === false,
+			hideSwitchVersion: item.instanceCapabilities?.canChangeVersion === false,
 			pendingManualDownload: item.pendingManualDownload,
 			installing: item.installing,
 			dependencyBadge,
@@ -3045,6 +3126,7 @@ function scheduleContentEventRefresh(event: { event: string; revision?: number }
 		const refreshFilesystem = pendingExternalContentSync && pendingContentChangedRevision == null
 		pendingExternalContentSync = false
 		pendingContentChangedRevision = null
+		if (checkingContentUpdates.value) return
 		if (isBulkOperating.value) {
 			pendingContentRefreshAfterBulk = true
 			return
@@ -3121,6 +3203,7 @@ watch(
 
 onUnmounted(() => {
 	isUnmounted = true
+	contentUpdateCheckController?.abort()
 	if (contentEventTimer) clearTimeout(contentEventTimer)
 	invalidateContentRequests()
 	unlistenInstances?.()

@@ -2660,6 +2660,15 @@
 	"app.instance.dependencies.zoom-out": {
 		"message": "Zoom out"
 	},
+	"app.instance.dependencies.focus-relationships": {
+		"message": "Focus relationships"
+	},
+	"app.instance.dependencies.all-relationships": {
+		"message": "Show all relationships"
+	},
+	"app.instance.dependencies.clear-selection": {
+		"message": "Close details"
+	},
 	"app.instance.disable-selected": {
 		"message": "Disable selected"
 	},
@@ -2987,6 +2996,12 @@
 	"app.instance.mods.bulk-update.resolving-versions": {
 		"message": "Resolving versions..."
 	},
+	"app.instance.mods.check-updates": {
+		"message": "Check mod and resource updates"
+	},
+	"app.instance.mods.checking-updates": {
+		"message": "Checking updates…"
+	},
 	"app.instance.mods.content-refresh-warning.body": {
 		"message": "Local content is still complete and can be managed. Names, icons, or update information may be temporarily unavailable."
 	},
@@ -3013,6 +3028,9 @@
 	},
 	"app.instance.mods.missing-files-warning.title": {
 		"message": "Some modpack files are missing"
+	},
+	"app.instance.mods.no-updates": {
+		"message": "No compatible updates found for recognized mods and resources."
 	},
 	"app.instance.mods.orphaned-dependencies.body": {
 		"message": "These dependencies are no longer required by other content and will not be removed automatically: {list}"
@@ -3101,11 +3119,17 @@
 	"app.instance.mods.toggle-dependencies.will-enable": {
 		"message": "The following content will be enabled:"
 	},
-	"app.instance.mods.update-added-content": {
-		"message": "Update added content"
+	"app.instance.mods.update-content": {
+		"message": "Update mods and resources"
 	},
-	"app.instance.mods.update-added-content.description": {
-		"message": "Updates only content added after the modpack was installed. Modpack files are not changed."
+	"app.instance.mods.update-content.description": {
+		"message": "Updates installed mods and resources to their latest compatible versions, including files in the modpack group."
+	},
+	"app.instance.mods.updates-available": {
+		"message": "{count, plural, one {# mod or resource update is available.} other {# mod and resource updates are available.}}"
+	},
+	"app.instance.mods.updates-checked": {
+		"message": "Update check complete for {name}"
 	},
 	"app.instance.never-played": {
 		"message": "Never played"
@@ -6258,7 +6282,7 @@
 		"message": "The main controls"
 	},
 	"app.onboarding.instance-tabs.description": {
-		"message": "Content appears as the background scan progresses. Settings include incremental backups with restore previews; the export action supports MRPACK, CurseForge, and ZIP."
+		"message": "Content appears as the background scan progresses. On the Content tab, check for compatible mod and resource updates, then update individual files or all available updates, including modpack contents. Settings include incremental backups with restore previews; the export action supports MRPACK, CurseForge, and ZIP."
 	},
 	"app.onboarding.instance-tabs.title": {
 		"message": "The rest of the workshop"
@@ -18205,6 +18229,24 @@
 	},
 	"app.ymcl.landing.retry": {
 		"message": "Retry"
+	},
+	"app.ymcl.landing.error.network": {
+		"message": "The download connection was interrupted. Check your network and retry, or switch servers."
+	},
+	"app.ymcl.landing.error.auth": {
+		"message": "Your domain session or access permission needs attention. Sign in again and retry."
+	},
+	"app.ymcl.landing.error.space": {
+		"message": "There is not enough disk space. Free some space and retry."
+	},
+	"app.ymcl.landing.error.generic": {
+		"message": "This server could not be prepared. Retry or switch servers; details are available below."
+	},
+	"app.ymcl.landing.error.details": {
+		"message": "Error details"
+	},
+	"app.ymcl.landing.error.title": {
+		"message": "Error details · {server}"
 	},
 	"app.ymcl.landing.select-server": {
 		"message": "Choose a server"

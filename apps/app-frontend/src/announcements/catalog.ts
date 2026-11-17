@@ -28,6 +28,251 @@ export const ANNOUNCEMENT_CHANGE_TYPES: readonly AnnouncementChangeType[] = [
 
 export const launcherAnnouncements: readonly LauncherAnnouncement[] = [
 	{
+		id: 'launcher-2.2.5',
+		version: '2.2.5',
+		publishedAt: '2026-11-15',
+		title: {
+			'en-US': 'YMCL 2.2.5',
+			'zh-CN': 'YMCL 2.2.5',
+		},
+		changes: {
+			fixed: [
+				{
+					'en-US':
+						'Fixed invalid Minecraft access tokens blocking launches with domain accounts. The current profile is now restored automatically when the domain sign-in is still valid.',
+					'zh-CN':
+						'修复域 Minecraft 令牌失效后启动游戏报「访问令牌无效」的问题，域登录仍有效时自动恢复当前角色，无需手动切换角色。',
+				},
+				{
+					'en-US':
+						'Fixed domain sign-in sessions failing to renew before expiry or after the server rejected a token ahead of its local expiry.',
+					'zh-CN': '修复域登录会话临近过期或被服务端提前判定失效时未能正常续期的问题。',
+				},
+				{
+					'en-US':
+						'Fixed concurrent refreshes reusing old tokens and background renewal undoing an account switch.',
+					'zh-CN': '修复并发刷新重复使用旧令牌，以及后台续期覆盖当前账号选择的问题。',
+				},
+			],
+		},
+	},
+	{
+		id: 'launcher-2.2.4',
+		version: '2.2.4',
+		publishedAt: '2026-11-12',
+		title: {
+			'en-US': 'YMCL 2.2.4',
+			'zh-CN': 'YMCL 2.2.4',
+		},
+		changes: {
+			added: [
+				{
+					'en-US':
+						'Added local caching for domain home video backgrounds, with automatic cleanup of old cached videos.',
+					'zh-CN': '新增域首页视频背景本地缓存，并自动清理旧视频缓存。',
+				},
+			],
+			changed: [
+				{
+					'en-US':
+						'Moved domain home server selection into a searchable dialog with a clear indicator for the selected server.',
+					'zh-CN': '域首页服务器选择改为独立弹窗，支持搜索并明确标记当前服务器。',
+				},
+				{
+					'en-US':
+						'Improved domain home error messages with short explanations, retry actions, and a separate dialog for technical details.',
+					'zh-CN': '改进域首页报错，显示简明原因和重试操作，并在独立弹窗中提供技术详情。',
+				},
+			],
+			fixed: [
+				{
+					'en-US':
+						'Fixed domain home content stretching the background and obscuring the launch button in smaller windows.',
+					'zh-CN': '修复域首页内容撑大背景、较小窗口中启动游戏按钮被遮挡的问题。',
+				},
+				{
+					'en-US':
+						'Fixed results from a previous server overwriting the current server after switching servers or domains.',
+					'zh-CN': '修复切换服务器或域后，旧服务器的检查结果覆盖当前服务器状态的问题。',
+				},
+				{
+					'en-US': 'Fixed failed server list refreshes clearing the existing list and selection.',
+					'zh-CN': '修复服务器列表刷新失败时清空已有列表和当前选择的问题。',
+				},
+			],
+		},
+	},
+	{
+		id: 'launcher-2.2.3',
+		version: '2.2.3',
+		publishedAt: '2026-11-12',
+		title: {
+			'en-US': 'YMCL 2.2.3',
+			'zh-CN': 'YMCL 2.2.3',
+		},
+		changes: {
+			changed: [
+				{
+					'en-US':
+						'Improved mod and resource update checks with parallel local file verification and concurrent CurseForge queries.',
+					'zh-CN': '通过并行校验本地文件和并发查询 CurseForge，加快 Mod 和资源更新检查。',
+				},
+			],
+			fixed: [
+				{
+					'en-US':
+						'Fixed mod update checks failing with a JSON serialization error when CurseForge returned null lists.',
+					'zh-CN': '修复 CurseForge 响应中包含空值时，检查 Mod 更新出现 JSON 序列化错误的问题。',
+				},
+			],
+		},
+	},
+	{
+		id: 'launcher-2.2.2',
+		version: '2.2.2',
+		publishedAt: '2026-11-11',
+		title: {
+			'en-US': 'YMCL 2.2.2',
+			'zh-CN': 'YMCL 2.2.2',
+		},
+		changes: {
+			fixed: [
+				{
+					'en-US':
+						'Fixed missing CurseForge update checks for local mods and resources, including files bundled in MRPACK modpacks.',
+					'zh-CN':
+						'修复本地 Mod 和资源无法检查 CurseForge 更新的问题，包括 MRPACK 整合包内的文件。',
+				},
+				{
+					'en-US':
+						'Fixed missed CurseForge updates by checking all releases compatible with the instance game version, mod loader, and update channel.',
+					'zh-CN':
+						'修复 CurseForge 更新漏检的问题，现在会完整检查符合实例游戏版本、加载器和更新通道的发布版本。',
+				},
+				{
+					'en-US':
+						'Fixed available updates being discarded when another content platform failed, while keeping the failed checks visible.',
+					'zh-CN':
+						'修复某个平台检查失败时丢失其他平台可用更新的问题，并保留失败提示。',
+				},
+				{
+					'en-US':
+						'Fixed outdated update indicators remaining after content files, the game version, or the mod loader changed.',
+					'zh-CN': '修复内容文件、游戏版本或加载器改变后仍显示过期更新提示的问题。',
+				},
+			],
+		},
+	},
+	{
+		id: 'launcher-2.2.1',
+		version: '2.2.1',
+		publishedAt: '2026-11-11',
+		title: {
+			'en-US': 'YMCL 2.2.1',
+			'zh-CN': 'YMCL 2.2.1',
+		},
+		changes: {
+			fixed: [
+				{
+					'en-US':
+						'Fixed MRPACK mods and resources losing their available update indicators and being excluded from update filters and bulk updates.',
+					'zh-CN':
+						'修复 MRPACK 整合包内 Mod 和资源不显示可用更新、无法参与更新筛选和批量更新的问题。',
+				},
+				{
+					'en-US':
+						'Individual modpack file updates now preserve pack membership, original pack versions, and disabled states, including CurseForge manual downloads.',
+					'zh-CN':
+						'单独更新整合包文件时保留整合包归属、原始版本和禁用状态，并修复 CurseForge 手动下载更新后的文件替换。',
+				},
+			],
+		},
+	},
+	{
+		id: 'launcher-2.2.0',
+		version: '2.2.0',
+		publishedAt: '2026-11-10',
+		title: {
+			'en-US': 'YMCL 2.2.0',
+			'zh-CN': 'YMCL 2.2.0',
+		},
+		changes: {
+			added: [
+				{
+					'en-US': 'Added domain-controlled simple mode with configurable hidden features, entrances and navigation items, unlocked with F12 by default for the current launcher run.',
+					'zh-CN': '新增域控傻瓜模式，支持配置隐藏功能、界面入口和导航项，默认按 F12 解锁，仅本次启动有效。',
+				},
+			],
+		},
+		notes: {
+			'en-US': 'Simple mode requires YMCL domain adapter 0.18.0 or later; unlocking preserves existing domain permissions.',
+			'zh-CN': '傻瓜模式需要域服务端的 YMCL 适配器 0.18.0 或更高版本，解锁后仍遵守原有域权限。',
+		},
+	},
+	{
+		id: 'launcher-2.1.6',
+		version: '2.1.6',
+		publishedAt: '2026-11-10',
+		title: {
+			'en-US': 'YMCL 2.1.6',
+			'zh-CN': 'YMCL 2.1.6',
+		},
+		changes: {
+			added: [
+				{
+					'en-US': 'Added a one-click mod and resource update check to the instance Content tab, with progress and available update counts.',
+					'zh-CN': '实例「内容」页新增一键检查 Mod 和资源更新，显示检查状态和可更新数量。',
+				},
+			],
+			fixed: [
+				{
+					'en-US': 'Fixed Cleanroom instances missing Forge mod updates and compatible dependencies, including Minecraft 1.12.2 with Cleanroom 0.6.8.',
+					'zh-CN': '修复 Minecraft 1.12.2、Cleanroom 0.6.8 等实例无法发现 Forge 模组更新及匹配兼容依赖的问题。',
+				},
+				{
+					'en-US': 'Fixed failed online update checks silently using cached results instead of reporting errors.',
+					'zh-CN': '修复在线更新检查失败时静默使用旧缓存的问题，现在会明确显示错误。',
+				},
+			],
+		},
+	},
+	{
+		id: 'launcher-2.1.5',
+		version: '2.1.5',
+		publishedAt: '2026-11-10',
+		title: {
+			'en-US': 'YMCL 2.1.5',
+			'zh-CN': 'YMCL 2.1.5',
+		},
+		changes: {
+			changed: [
+				{
+					'en-US':
+						'Improved the dependency graph with a focused view for each mod, searches that show direct relationships, and more readable names and zoom levels.',
+					'zh-CN': '改进依赖图，支持聚焦单个模组、搜索直接关联项，并优化长名称和缩放后的可读性。',
+				},
+			],
+			fixed: [
+				{
+					'en-US':
+						'Fixed repeated or prolonged scans of legacy mods, including Minecraft 1.12.2. Stalled online lookups now time out and can be cancelled while keeping local results.',
+					'zh-CN':
+						'修复 Minecraft 1.12.2 等旧版模组反复扫描或长时间停留在扫描中的问题；在线查询卡住时会超时，也可取消并保留本地结果。',
+				},
+				{
+					'en-US':
+						'Fixed missing dependency relationships for local mods and connections being lost after online identification.',
+					'zh-CN': '修复本地模组依赖关系缺失，以及在线识别后部分依赖连线丢失的问题。',
+				},
+				{
+					'en-US':
+						'Fixed search results hidden by collapsed parents and cyclic dependencies missing from the dependency tree.',
+					'zh-CN': '修复依赖树中搜索结果被折叠父项遮住，以及循环依赖未显示的问题。',
+				},
+			],
+		},
+	},
+	{
 		id: 'launcher-2.1.4',
 		version: '2.1.4',
 		publishedAt: '2026-11-04',

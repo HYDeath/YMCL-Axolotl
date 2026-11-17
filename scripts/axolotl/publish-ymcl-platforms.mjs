@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { createWriteStream, openAsBlob } from 'node:fs'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -11,6 +12,8 @@ export const updatePlatforms = [{ origin: 'https://www.yudream.online', secret: 
 
 const pluginPath = '/api/plugins/ymcl-content'
 const expectedTargets = ['windows-x86_64']
+const retryableUploadErrors = new Set([7, 18, 28, 35, 52, 55, 56, 92, 'ECONNRESET', 'ETIMEDOUT'])
+const retryableUploadStatuses = new Set([408, 413, 429, 500, 502, 503, 504, 554])
 
 function failureDetails(error, secrets = []) {
 	const seen = new Set()
@@ -121,6 +124,20 @@ function matchesArtifact(actual, expected) {
 	)
 }
 
+function canUseVerifiedReleaseUrl(error) {
+	const pending = [error]
+	const seen = new Set()
+	while (pending.length) {
+		const current = pending.pop()
+		if (!current || seen.has(current)) continue
+		seen.add(current)
+		if (retryableUploadErrors.has(current.code) || retryableUploadStatuses.has(current.status))
+			return true
+		pending.push(current.cause, ...(current.errors ?? []))
+	}
+	return false
+}
+
 export async function downloadArtifact(artifact, directory, fetcher = fetch) {
 	const started = Date.now()
 	console.log(`[GitHub] Downloading ${artifact.filename} (${artifact.size} bytes)`)
@@ -160,6 +177,61 @@ export async function downloadArtifact(artifact, directory, fetcher = fetch) {
 	}
 }
 
+export async function uploadMultipart(url, apiKey, body, file) {
+	if (/[\r\n]/.test(apiKey)) throw new Error('Invalid upload credential')
+	const quote = (value) => `"${value.replaceAll('\\', '\\\\').replaceAll('"', '\\"')}"`
+	const args = [
+		'--silent',
+		'--show-error',
+		'--http1.1',
+		'--connect-timeout',
+		'30',
+		'--max-time',
+		'90',
+		'--header',
+		'@-',
+		'--write-out',
+		'\n%{http_code}',
+	]
+	for (const [name, value] of body) {
+		if (name === 'file') {
+			args.push('--form', `file=@${quote(file)};filename=${quote(value.name)}`)
+		} else {
+			args.push('--form-string', `${name}=${value}`)
+		}
+	}
+	args.push('--url', url)
+	const attempts = 3
+	for (let attempt = 1; attempt <= attempts; attempt++) {
+		let response
+		try {
+			const output = await new Promise((resolve, reject) => {
+				const child = execFile(
+					'curl',
+					args,
+					{ timeout: 100_000, maxBuffer: 2 * 1024 * 1024 },
+					(error, stdout) => (error ? reject(error) : resolve(stdout)),
+				)
+				child.stdin.on('error', () => {})
+				child.stdin.end(`Accept: application/json\nX-API-Key: ${apiKey}\n`)
+			})
+			const boundary = output.lastIndexOf('\n')
+			const status = Number(output.slice(boundary + 1))
+			response = new Response([204, 205, 304].includes(status) ? null : output.slice(0, boundary), {
+				status,
+			})
+			if (![408, 429, 500, 502, 503, 504].includes(response.status) || attempt === attempts)
+				return response
+		} catch (error) {
+			if (!retryableUploadErrors.has(error.code) || attempt === attempts) throw error
+		}
+		console.log(
+			`[${new URL(url).hostname}] Upload interrupted${response ? ` (HTTP ${response.status})` : ''}; retrying (${attempt}/${attempts - 1})`,
+		)
+		await new Promise((resolve) => setTimeout(resolve, attempt * 1000))
+	}
+}
+
 export async function publishPlatform(platform, apiKey, release, artifactFile, fetcher = fetch) {
 	const { origin, secret } = platform
 	if (!updatePlatforms.some((site) => site.origin === origin))
@@ -169,14 +241,14 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 	const releasePath = `${admin}/${encodeURIComponent(release.version)}`
 	async function request(
 		path,
-		{ method = 'GET', body, publicRequest = false, optional = false } = {},
+		{ method = 'GET', body, file, publicRequest = false, optional = false } = {},
 	) {
 		const multipart = body instanceof FormData
 		const started = Date.now()
 		const context = `${origin}: ${method} ${path}`
 		console.log(`[${new URL(origin).hostname}] ${method} ${path}`)
 		try {
-			const response = await fetcher(`${origin}${path}`, {
+			const options = {
 				method,
 				headers: {
 					Accept: 'application/json',
@@ -186,12 +258,18 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 				...(body ? { body: multipart ? body : JSON.stringify(body) } : {}),
 				signal: AbortSignal.timeout(multipart ? 10 * 60_000 : 30_000),
 				redirect: 'error',
-			})
+			}
+			const response =
+				multipart && file && fetcher === fetch
+					? await uploadMultipart(`${origin}${path}`, apiKey, body, file)
+					: await fetcher(`${origin}${path}`, options)
 			console.log(
 				`[${new URL(origin).hostname}] HTTP ${response.status} in ${Date.now() - started}ms`,
 			)
 			if (optional && response.status === 404) return null
-			if (!response.ok || response.status === 204) throw new Error(`HTTP ${response.status}`)
+			if (!response.ok || response.status === 204) {
+				throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status })
+			}
 			const data = await response.json()
 			if (data.code !== undefined && data.code !== 200 && data.code !== 0) {
 				throw new Error('API rejected request')
@@ -200,6 +278,7 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 		} catch (error) {
 			throw new Error(
 				`${context} failed after ${Date.now() - started}ms: ${failureDetails(error, [apiKey])}`,
+				{ cause: error },
 			)
 		}
 	}
@@ -213,7 +292,7 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 				existing.artifacts.some(
 					(actual) =>
 						matchesArtifact(actual, expected) &&
-						(expected.kind !== 'portable' ||
+						(!['portable', 'updater'].includes(expected.kind) ||
 							actual.hostedLocally ||
 							actual.downloadUrl === expected.downloadUrl),
 				),
@@ -224,25 +303,30 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 	} else {
 		const { artifacts: expectedArtifacts, ...metadata } = release
 		let staged = await request(admin, { method: 'POST', body: { ...metadata, enabled: false } })
+		let useReleaseUrls = false
+		const registerReleaseUrl = async (artifact) => {
+			const registered = await request(`${releasePath}/artifacts`, {
+				method: 'POST',
+				body: { ...artifact, id: artifact.filename, mode: 'url' },
+			})
+			if (
+				!registered.artifacts?.some(
+					(actual) =>
+						matchesArtifact(actual, artifact) && actual.downloadUrl === artifact.downloadUrl,
+				)
+			)
+				throw new Error(`${origin}: ${artifact.kind} download URL or metadata mismatch`)
+			return registered
+		}
 		for (const artifact of expectedArtifacts) {
 			const previous = staged.artifacts?.find(
 				(actual) =>
 					matchesArtifact(actual, artifact) &&
-					(actual.hostedLocally ||
-						(artifact.kind === 'portable' && actual.downloadUrl === artifact.downloadUrl)),
+					(actual.hostedLocally || actual.downloadUrl === artifact.downloadUrl),
 			)
 			if (previous) continue
-			if (artifact.kind === 'portable') {
-				// The bundled WebView2 runtime makes the portable ZIP exceed the
-				// platform's upload limit. Its existing URL-artifact API keeps the
-				// versioned GitHub download and digest; updater bytes stay local.
-				staged = await request(`${releasePath}/artifacts`, {
-					method: 'POST',
-					body: { ...artifact, id: artifact.filename, mode: 'url' },
-				})
-				const registered = staged.artifacts?.find((actual) => matchesArtifact(actual, artifact))
-				if (!registered || registered.downloadUrl !== artifact.downloadUrl)
-					throw new Error(`${origin}: portable download URL or metadata mismatch`)
+			if (artifact.kind === 'portable' || useReleaseUrls) {
+				staged = await registerReleaseUrl(artifact)
 				continue
 			}
 			const file = await artifactFile(artifact)
@@ -253,7 +337,17 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 			}
 			body.append('id', artifact.filename)
 			body.append('targetPlatforms', (artifact.targetPlatforms ?? []).join(','))
-			staged = await request(`${releasePath}/artifacts/upload`, { method: 'POST', body })
+			try {
+				staged = await request(`${releasePath}/artifacts/upload`, { method: 'POST', body, file })
+			} catch (error) {
+				if (!canUseVerifiedReleaseUrl(error)) throw error
+				console.warn(
+					`[${new URL(origin).hostname}] Using verified GitHub downloads after the upload connection failed`,
+				)
+				useReleaseUrls = true
+				staged = await registerReleaseUrl(artifact)
+				continue
+			}
 			if (
 				!staged.artifacts?.some(
 					(actual) => matchesArtifact(actual, artifact) && actual.hostedLocally,
@@ -267,12 +361,7 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 		}
 		const artifacts = expectedArtifacts.map((expected) => {
 			const actual = staged.artifacts.find((candidate) => matchesArtifact(candidate, expected))
-			if (
-				expected.kind === 'portable' &&
-				!actual?.fileKey &&
-				actual?.downloadUrl === expected.downloadUrl
-			)
-				return actual
+			if (!actual?.fileKey && actual?.downloadUrl === expected.downloadUrl) return actual
 			if (!actual?.fileKey) throw new Error(`${origin}: artifact is not hosted locally`)
 			return {
 				...actual,
@@ -290,7 +379,10 @@ export async function publishPlatform(platform, apiKey, release, artifactFile, f
 		for (const target of artifact.targetPlatforms) {
 			const actual = manifest.platforms?.[target]
 			const expectedUrl = `${origin}${pluginPath}/v1/update/files/${encodeURIComponent(release.version)}/${encodeURIComponent(artifact.filename)}`
-			if (actual?.signature !== artifact.signature || actual.url !== expectedUrl) {
+			if (
+				actual?.signature !== artifact.signature ||
+				![expectedUrl, artifact.downloadUrl].includes(actual.url)
+			) {
 				throw new Error(
 					`${origin}: public updater signature or download URL mismatch for ${target}`,
 				)

@@ -1,16 +1,25 @@
 use crate::State;
 use crate::state::instances::adapters::{filesystem, sqlite};
-use crate::state::instances::{Instance, InstanceFile};
+use crate::state::instances::{ContentSet, Instance, InstanceFile};
 use crate::state::{
     CacheBehaviour, CachedEntry, CachedFileUpdate, ContentProvider,
     ContentProviderRef, DirectoryInfo, ModrinthVersionId, ProjectType,
+    ReleaseChannel,
 };
 use crate::util::fetch::{self, FetchSemaphore};
 use crate::util::io;
 use chrono::Utc;
+use futures::{StreamExt, stream};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use uuid::Uuid;
+
+pub(super) fn content_hash_concurrency() -> usize {
+    std::thread::available_parallelism()
+        .map(usize::from)
+        .unwrap_or(1)
+        .clamp(1, 4)
+}
 
 /// Resolves the directory whose game content (`mods`, `resourcepacks`, ...)
 /// belongs to this instance.
@@ -151,18 +160,29 @@ pub(crate) async fn sync_instance_content_files_with_progress(
     let mut claimed_reclaim_ids = HashSet::new();
     let mut externally_changed_file_ids = HashSet::new();
 
-    for file in scanned {
+    let hash_jobs = scanned
+        .into_iter()
+        .filter(|file| {
+            progress
+                .is_none_or(|progress| progress.includes(&file.relative_path))
+        })
+        .map(|file| {
+            let path = join_content_path(&content_root, &file.relative_path);
+            async move {
+                let result = fetch::sha1_file_async(&path).await;
+                (file, result)
+            }
+        })
+        .collect::<Vec<_>>();
+    let hash_results =
+        stream::iter(hash_jobs).buffered(content_hash_concurrency());
+    futures::pin_mut!(hash_results);
+    while let Some((file, result)) = hash_results.next().await {
         if let Some(progress) = progress {
             progress.check_cancelled()?;
-            if !progress.includes(&file.relative_path) {
-                continue;
-            }
         }
         let existing_file = existing_files_by_path.get(&file.relative_path);
-        let path = join_content_path(&content_root, &file.relative_path);
-        let (scanned_sha1, scanned_size) = match fetch::sha1_file_async(&path)
-            .await
-        {
+        let (scanned_sha1, scanned_size) = match result {
             Ok((size, sha1)) => (sha1, size),
             Err(error) => {
                 if let Some(progress) = progress {
@@ -241,7 +261,8 @@ pub(crate) async fn sync_instance_content_files_with_progress(
                 .and_then(|f| f.icon_path.clone()),
         });
         if progress.is_some() && files.len() >= 12 {
-            enrich_local_metadata(&mut files, &content_root, state).await;
+            enrich_local_metadata(&mut files, &content_root, state, progress)
+                .await?;
             let batch = commit_scanned_files(
                 instance,
                 &files,
@@ -260,7 +281,7 @@ pub(crate) async fn sync_instance_content_files_with_progress(
         }
     }
 
-    enrich_local_metadata(&mut files, &content_root, state).await;
+    enrich_local_metadata(&mut files, &content_root, state, progress).await?;
     let batch = commit_scanned_files(
         instance,
         &files,
@@ -298,23 +319,20 @@ async fn enrich_local_metadata(
     files: &mut [InstanceFile],
     content_root: &Path,
     state: &State,
-) {
+    progress: Option<&super::content_refresh::RefreshContext>,
+) -> crate::Result<()> {
     let icon_cache_dir = state.directories.caches_dir().join("icons");
     for file in files {
+        if let Some(progress) = progress {
+            progress.check_cancelled()?;
+        }
         let Some(project_type) = project_type_for_file(file) else {
             continue;
         };
         let extract_metadata = project_type == ProjectType::Mod
-            && file
-                .local_mod_data
-                .as_ref()
-                .and_then(|json| {
-                    serde_json::from_str::<
-                        crate::mod_metadata::LocalModMetadata,
-                    >(json)
-                    .ok()
-                })
-                .is_none_or(|metadata| metadata.needs_refresh());
+            && crate::mod_metadata::metadata_cache_needs_refresh(
+                file.local_mod_data.as_deref(),
+            );
         let extract_icon = file.icon_path.is_none()
             && matches!(
                 project_type,
@@ -329,8 +347,11 @@ async fn enrich_local_metadata(
         // Resource packs are read entry-wise so large archives are not
         // materialized in memory just to fetch `pack.png`.
         if extract_icon && project_type == ProjectType::ResourcePack {
-            let icon =
-                crate::mod_metadata::icon::extract_resource_pack_icon(&path);
+            let icon = tokio::task::spawn_blocking(move || {
+                crate::mod_metadata::icon::extract_resource_pack_icon(&path)
+            })
+            .await
+            .map_err(|error| crate::ErrorKind::InputError(error.to_string()))?;
             file.icon_path = Some(
                 cache_extracted_icon(icon, &file.sha1, &icon_cache_dir, state)
                     .await,
@@ -347,31 +368,50 @@ async fn enrich_local_metadata(
             }
         };
 
-        if extract_metadata
-            && let Some(meta) =
+        let cached = file.local_mod_data.clone();
+        // ZIP decompression and class parsing are CPU/blocking work. Keep
+        // them off Tokio's workers so progress and cancellation stay usable.
+        let (metadata_json, icon) = tokio::task::spawn_blocking(move || {
+            let metadata = if extract_metadata {
                 crate::mod_metadata::extract_mod_metadata(&bytes)
-            && let Ok(json) = serde_json::to_string(&meta)
-        {
+            } else {
+                cached.as_deref().and_then(|json| {
+                    serde_json::from_str::<
+                            crate::mod_metadata::LocalModMetadata,
+                        >(json)
+                        .ok()
+                })
+            };
+            let metadata_json = extract_metadata
+                .then(|| {
+                    crate::mod_metadata::serialize_metadata_cache(
+                        metadata.as_ref(),
+                    )
+                })
+                .transpose()?;
+            let icon = extract_icon
+                .then(|| {
+                    crate::mod_metadata::icon::extract_mod_icon(
+                        &bytes,
+                        metadata.as_ref(),
+                    )
+                })
+                .flatten();
+            Ok::<_, serde_json::Error>((metadata_json, icon))
+        })
+        .await
+        .map_err(|error| crate::ErrorKind::InputError(error.to_string()))??;
+        if let Some(json) = metadata_json {
             file.local_mod_data = Some(json);
         }
-
         if extract_icon {
-            let meta = file.local_mod_data.as_ref().and_then(|json| {
-                serde_json::from_str::<crate::mod_metadata::LocalModMetadata>(
-                    json,
-                )
-                .ok()
-            });
-            let icon = crate::mod_metadata::icon::extract_mod_icon(
-                &bytes,
-                meta.as_ref(),
-            );
             file.icon_path = Some(
                 cache_extracted_icon(icon, &file.sha1, &icon_cache_dir, state)
                     .await,
             );
         }
     }
+    Ok(())
 }
 
 async fn commit_scanned_files(
@@ -511,6 +551,26 @@ pub(crate) fn installed_modrinth_version_id(
     })
 }
 
+pub(crate) fn content_update_cache_key(
+    hash: &str,
+    project_type: ProjectType,
+    content_set: &ContentSet,
+    channel: ReleaseChannel,
+) -> String {
+    let loaders = if project_type == ProjectType::Mod {
+        content_set.loader.modrinth_loaders()
+    } else {
+        project_type.get_loaders()
+    };
+
+    format!(
+        "{hash}-{}-{}-{}",
+        loaders.join("+"),
+        channel.key(),
+        content_set.game_version
+    )
+}
+
 pub(crate) async fn fetch_content_file_updates(
     update_key_refs: &[&str],
     cache_behaviour: Option<CacheBehaviour>,
@@ -524,36 +584,20 @@ pub(crate) async fn fetch_content_file_updates(
         cache_behaviour
     };
 
-    match CachedEntry::get_file_update_many(
+    CachedEntry::get_file_update_many(
         update_key_refs,
         update_behaviour,
         pool,
         fetch_semaphore,
     )
     .await
-    {
-        Ok(updates) => Ok(updates),
-        Err(error) if refresh => {
-            tracing::warn!(
-                "Content update refresh failed, using cached update data: {error}"
-            );
-            CachedEntry::get_file_update_many(
-                update_key_refs,
-                Some(CacheBehaviour::CacheOnly),
-                pool,
-                fetch_semaphore,
-            )
-            .await
-        }
-        Err(error) => Err(error),
-    }
 }
 
 /// Whether a file may receive Modrinth update suggestions.
 ///
 /// Files installed from Modrinth (origin `Modrinth`) always qualify. Untracked
-/// or locally recorded files (no origin) qualify as long as no CurseForge
-/// reference ties them to a different provider; CurseForge-origin files are
+/// or locally recorded files (no origin) qualify when their primary verified
+/// identity is Modrinth; CurseForge-origin files are
 /// handled by the CurseForge update path instead.
 pub(crate) fn modrinth_update_enabled(
     origin_provider: Option<ContentProvider>,
@@ -564,9 +608,10 @@ pub(crate) fn modrinth_update_enabled(
         Some(ContentProvider::CurseForge)
         | Some(ContentProvider::McArchive)
         | Some(ContentProvider::Local) => false,
-        None => provider_refs.iter().all(|reference| {
-            matches!(reference, ContentProviderRef::Modrinth { .. })
-        }),
+        None => ContentProviderRef::primary_reference(provider_refs, None)
+            .is_none_or(|reference| {
+                reference.provider() == ContentProvider::Modrinth
+            }),
     }
 }
 
@@ -692,6 +737,56 @@ mod tests {
     use std::fs;
     #[cfg(not(feature = "tauri"))]
     use std::sync::Arc;
+
+    #[test]
+    fn cleanroom_content_update_keys_share_compatibility_filters() {
+        use crate::state::ModLoader;
+        use crate::state::instances::{ContentSetStatus, ContentSourceKind};
+
+        let now = Utc::now();
+        let mut content_set = ContentSet {
+            id: "content-set".to_string(),
+            instance_id: "instance".to_string(),
+            name: "Cleanroom 0.6.8".to_string(),
+            source_kind: ContentSourceKind::Local,
+            status: ContentSetStatus::Available,
+            game_version: "1.12.2".to_string(),
+            protocol_version: None,
+            loader: ModLoader::Cleanroom,
+            loader_version: Some("0.6.8".to_string()),
+            revision: 0,
+            created: now,
+            modified: now,
+        };
+        assert_eq!(
+            content_update_cache_key(
+                "sha1",
+                ProjectType::Mod,
+                &content_set,
+                ReleaseChannel::Release
+            ),
+            "sha1-cleanroom+forge-release-1.12.2",
+        );
+        assert_eq!(
+            content_update_cache_key(
+                "sha1",
+                ProjectType::ResourcePack,
+                &content_set,
+                ReleaseChannel::Beta
+            ),
+            "sha1-vanilla+canvas+minecraft-beta-1.12.2",
+        );
+        content_set.loader = ModLoader::Forge;
+        assert_eq!(
+            content_update_cache_key(
+                "sha1",
+                ProjectType::Mod,
+                &content_set,
+                ReleaseChannel::Release
+            ),
+            "sha1-forge-release-1.12.2",
+        );
+    }
 
     fn modrinth_ref() -> ContentProviderRef {
         ContentProviderRef::Modrinth {

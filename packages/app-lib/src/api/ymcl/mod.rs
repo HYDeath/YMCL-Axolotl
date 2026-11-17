@@ -10,11 +10,13 @@ pub mod data;
 pub mod download_sources;
 #[cfg(feature = "tauri")]
 pub mod events;
+pub mod home_media;
 pub mod interop;
 pub mod manifest;
 pub mod mip;
 pub mod p2p;
 pub mod registry;
+pub mod simple_mode;
 pub mod skins;
 pub mod stats;
 pub mod yggroot;

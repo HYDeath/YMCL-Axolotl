@@ -198,11 +198,12 @@ fn target_preferences(
     loader: ModLoader,
     content_type: ContentType,
 ) -> ResolutionPreferences {
-    let loader = match content_type {
-        ContentType::DataPack => "datapack".to_string(),
-        ContentType::ResourcePack => "minecraft".to_string(),
-        ContentType::Shader => "iris".to_string(),
-        _ => loader.as_str().to_string(),
+    let loaders = match content_type {
+        ContentType::Mod => loader.modrinth_loaders().to_vec(),
+        ContentType::DataPack => vec!["datapack"],
+        ContentType::ResourcePack => vec!["minecraft"],
+        ContentType::Shader => vec!["iris"],
+        _ => vec![loader.as_str()],
     };
 
     ResolutionPreferences {
@@ -211,7 +212,7 @@ fn target_preferences(
         } else {
             vec![game_version]
         },
-        loaders: vec![loader],
+        loaders: loaders.into_iter().map(str::to_string).collect(),
     }
 }
 
@@ -397,6 +398,34 @@ async fn resolved_content_file_size(
     Ok(file.map_or(1, |file| (file.size as u64).max(1)))
 }
 
+pub(crate) async fn finish_project_update(
+    instance_id: &str,
+    previous_path: &str,
+    installed_path: &str,
+    state: &State,
+) -> crate::Result<String> {
+    if previous_path != installed_path
+        && archive_project_file(
+            instance_id,
+            previous_path,
+            installed_path,
+            state,
+        )
+        .await?
+        .is_none()
+    {
+        remove_project(instance_id, previous_path, state).await?;
+    }
+    if previous_path.ends_with(".disabled")
+        && !installed_path.ends_with(".disabled")
+    {
+        toggle_disable_project(instance_id, installed_path, Some(false), state)
+            .await
+    } else {
+        Ok(installed_path.to_string())
+    }
+}
+
 pub(crate) async fn switch_project_version_with_dependencies(
     instance_id: &str,
     project_path: &str,
@@ -432,10 +461,9 @@ pub(crate) async fn switch_project_version_with_dependencies(
     )
     .await?;
 
-    let was_disabled = project_path.ends_with(".disabled");
     let ownership_kind =
         content_ownership_for_path(instance_id, project_path, state).await?;
-    let mut new_path = add_project_from_version(
+    let new_path = add_project_from_version(
         instance_id,
         &plan.primary.version_id,
         DownloadReason::Update,
@@ -445,12 +473,6 @@ pub(crate) async fn switch_project_version_with_dependencies(
         state,
     )
     .await?;
-
-    if was_disabled {
-        new_path =
-            toggle_disable_project(instance_id, &new_path, Some(false), state)
-                .await?;
-    }
 
     let mut installed_paths = Vec::with_capacity(plan.dependencies.len() + 1);
     installed_paths.push(new_path.clone());
@@ -474,15 +496,7 @@ pub(crate) async fn switch_project_version_with_dependencies(
     )
     .await?;
 
-    if new_path != project_path
-        && archive_project_file(instance_id, project_path, &new_path, state)
-            .await?
-            .is_none()
-    {
-        remove_project(instance_id, project_path, state).await?;
-    }
-
-    Ok(new_path)
+    finish_project_update(instance_id, project_path, &new_path, state).await
 }
 
 pub(crate) async fn add_resolved_content(
@@ -2271,6 +2285,8 @@ async fn record_project_files_atomic_with_pending_completion(
                 &mut tx,
             )
             .await?;
+        sqlx::query("DELETE FROM instance_content_update_checks WHERE content_entry_id = ?")
+            .bind(&entry.id).execute(&mut *tx).await?;
         if let Some(provider_ref) = record.provider_ref.as_ref() {
             content_rows::upsert_content_provider_ref_in_transaction(
                 &entry.id,
@@ -2293,46 +2309,54 @@ async fn record_project_files_atomic_with_pending_completion(
                     )
                 },
             );
-            content_rows::upsert_pack_member_in_transaction(
-                &PackMember {
-                    id: format!("pack-member:{}", entry.id),
-                    content_set_id: scope.content_set_id.clone(),
-                    content_entry_id: Some(entry.id.clone()),
-                    member_key,
-                    project_type: record.project_type,
-                    expected_relative_path: record.relative_path.clone(),
-                    provider: record
-                        .provider_ref
-                        .as_ref()
-                        .map(ContentProviderRef::provider),
-                    provider_project_id: record
-                        .provider_ref
-                        .as_ref()
-                        .map(ContentProviderRef::database_project_id),
-                    provider_release_id: record
-                        .provider_ref
-                        .as_ref()
-                        .and_then(ContentProviderRef::database_release_id),
-                    required: true,
-                    expected_sha1: Some(record.sha1.clone()),
-                    expected_size: Some(record.size),
-                    expected_fingerprint: None,
-                    materialization_state:
-                        PackMemberMaterializationState::Present,
-                    override_kind: if !file.enabled {
-                        PackMemberOverrideKind::Disabled
-                    } else if record.source_kind == ContentSourceKind::Local {
-                        PackMemberOverrideKind::Version
-                    } else {
-                        PackMemberOverrideKind::None
-                    },
-                    reconciled: true,
-                    created_at: now,
-                    modified_at: now,
+            let member = PackMember {
+                id: format!("pack-member:{}", entry.id),
+                content_set_id: scope.content_set_id.clone(),
+                content_entry_id: Some(entry.id.clone()),
+                member_key,
+                project_type: record.project_type,
+                expected_relative_path: record.relative_path.clone(),
+                provider: record
+                    .provider_ref
+                    .as_ref()
+                    .map(ContentProviderRef::provider),
+                provider_project_id: record
+                    .provider_ref
+                    .as_ref()
+                    .map(ContentProviderRef::database_project_id),
+                provider_release_id: record
+                    .provider_ref
+                    .as_ref()
+                    .and_then(ContentProviderRef::database_release_id),
+                required: true,
+                expected_sha1: Some(record.sha1.clone()),
+                expected_size: Some(record.size),
+                expected_fingerprint: None,
+                materialization_state: PackMemberMaterializationState::Present,
+                override_kind: if !file.enabled {
+                    PackMemberOverrideKind::Disabled
+                } else if record.source_kind == ContentSourceKind::Local {
+                    PackMemberOverrideKind::Version
+                } else {
+                    PackMemberOverrideKind::None
                 },
-                &mut tx,
-            )
-            .await?;
+                reconciled: true,
+                created_at: now,
+                modified_at: now,
+            };
+            let recorded_override = record.source_kind
+                == ContentSourceKind::Local
+                && content_rows::record_pack_member_local_override_in_transaction(
+                    &member,
+                    &mut tx,
+                )
+                .await?;
+            if !recorded_override {
+                content_rows::upsert_pack_member_in_transaction(
+                    &member, &mut tx,
+                )
+                .await?;
+            }
         }
         if let Some((project_id, file_id)) =
             record.provider_ref.as_ref().and_then(|provider_ref| {
@@ -2456,7 +2480,11 @@ pub(crate) async fn toggle_disable_project(
     }
     sqlx::query(
         "UPDATE instance_pack_members
-         SET override_kind = ?, materialization_state = 'present',
+         SET override_kind = CASE
+                 WHEN override_kind = 'version' THEN 'version'
+                 ELSE ?
+             END,
+             materialization_state = 'present',
              modified_at = ?
          WHERE content_entry_id IN (
             SELECT id FROM instance_content_entries
@@ -2640,7 +2668,11 @@ pub(crate) async fn toggle_content_entries(
             }
             sqlx::query(
                 "UPDATE instance_pack_members
-                 SET override_kind = ?, materialization_state = 'present',
+                 SET override_kind = CASE
+                         WHEN override_kind = 'version' THEN 'version'
+                         ELSE ?
+                     END,
+                     materialization_state = 'present',
                      modified_at = ?
                  WHERE content_entry_id IN (
                     SELECT id FROM instance_content_entries
@@ -3380,6 +3412,109 @@ mod tests {
     use super::*;
     use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
     use std::time::Duration;
+
+    #[test]
+    fn cleanroom_content_install_preferences_include_forge_for_mods() {
+        let preferences = target_preferences(
+            "1.12.2".to_string(),
+            ModLoader::Cleanroom,
+            ContentType::Mod,
+        );
+        assert_eq!(preferences.game_versions, ["1.12.2"]);
+        assert_eq!(preferences.loaders, ["cleanroom", "forge"]);
+
+        let shaders = target_preferences(
+            "1.12.2".to_string(),
+            ModLoader::Cleanroom,
+            ContentType::Shader,
+        );
+        assert_eq!(shaders.loaders, ["iris"]);
+    }
+
+    #[tokio::test]
+    async fn cleanroom_content_updates_resolve_forge_dependencies() {
+        use modrinth_content_management::{
+            Dependency, DependencyType, Version,
+        };
+
+        struct Provider(Vec<Version>);
+
+        #[async_trait]
+        impl ContentMetadataProvider for Provider {
+            async fn get_version(
+                &mut self,
+                id: &str,
+            ) -> Result<Option<Version>, ResolveError> {
+                Ok(self.0.iter().find(|version| version.id == id).cloned())
+            }
+
+            async fn get_project_versions(
+                &mut self,
+                id: &str,
+            ) -> Result<Vec<Version>, ResolveError> {
+                Ok(self
+                    .0
+                    .iter()
+                    .filter(|version| version.project_id == id)
+                    .cloned()
+                    .collect())
+            }
+        }
+
+        let version = |id: &str,
+                       project: &str,
+                       loader: &str,
+                       game: &str,
+                       days: i64| Version {
+            id: id.to_string(),
+            project_id: project.to_string(),
+            date_published: chrono::DateTime::from_timestamp(days * 86400, 0)
+                .unwrap(),
+            version_type: "release".to_string(),
+            dependencies: Vec::new(),
+            game_versions: vec![game.to_string()],
+            loaders: vec![loader.to_string()],
+        };
+        for loader in ["forge", "cleanroom"] {
+            let mut primary = version("update", "mod", loader, "1.12.2", 1);
+            primary.dependencies.push(Dependency {
+                project_id: Some("library".to_string()),
+                version_id: None,
+                file_name: None,
+                dependency_type: DependencyType::Required,
+            });
+            let provider = Provider(vec![
+                primary,
+                version("forge-library", "library", "forge", "1.12.2", 1),
+                version("fabric-library", "library", "fabric", "1.12.2", 2),
+                version("newer-minecraft", "library", "forge", "1.20.1", 3),
+            ]);
+            let plan = modrinth_content_management::resolve_content(
+                provider,
+                ResolveContentRequest {
+                    project_id: "mod".to_string(),
+                    version_id: Some("update".to_string()),
+                    content_type: ContentType::Mod,
+                    selected: ResolutionPreferences::default(),
+                    target: target_preferences(
+                        "1.12.2".to_string(),
+                        ModLoader::Cleanroom,
+                        ContentType::Mod,
+                    ),
+                    existing_project_ids: Vec::new(),
+                    excluded_project_ids: Vec::new(),
+                    force_project_ids: Vec::new(),
+                },
+            )
+            .await
+            .unwrap();
+
+            assert_eq!(plan.primary.version_id, "update");
+            assert_eq!(plan.dependencies.len(), 1);
+            assert_eq!(plan.dependencies[0].version_id, "forge-library");
+            assert!(plan.skipped.is_empty());
+        }
+    }
 
     #[test]
     fn resource_pack_target_preferences_ignore_game_version() {
