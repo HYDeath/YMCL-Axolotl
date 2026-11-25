@@ -2,7 +2,6 @@ use crate::api::Result;
 use crate::api::oauth_utils;
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::time::Duration as StdDuration;
 use tauri::plugin::TauriPlugin;
 use tauri::{Emitter, Manager, Runtime, UserAttentionType};
@@ -226,20 +225,22 @@ pub async fn browser_login<R: Runtime>(
     app: tauri::AppHandle<R>,
 ) -> Result<Option<Credentials>> {
     let (listen_socket_tx, listen_socket) = oneshot::channel();
-    let callback_address =
-        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 53682);
-    let auth_code = tokio::spawn(oauth_utils::auth_code_reply::listen_fixed(
-        callback_address,
-        listen_socket_tx,
-    ));
-    listen_socket.await.unwrap()?;
+	let mut listener_tasks = tokio::task::JoinSet::new();
+	listener_tasks.spawn(
+		oauth_utils::auth_code_reply::listen_fixed_loopback(53682, listen_socket_tx),
+	);
+	listen_socket.await.map_err(|_| {
+		theseus::ErrorKind::OtherError(
+			"Browser sign-in listener stopped before it was ready".into(),
+		)
+		.as_error()
+	})??;
 
     let flow = minecraft_auth::begin_browser_login().await?;
     if let Err(error) =
         app.opener().open_url(&flow.auth_request_uri, None::<&str>)
     {
-        oauth_utils::auth_code_reply::stop_listeners();
-        return Err(crate::api::TheseusSerializableError::Theseus(
+		return Err(crate::api::TheseusSerializableError::Theseus(
             theseus::ErrorKind::OtherError(format!(
                 "Failed to open browser sign-in: {error}"
             ))
@@ -247,16 +248,21 @@ pub async fn browser_login<R: Runtime>(
         ));
     }
 
-    let auth_code =
-        tokio::time::timeout(StdDuration::from_secs(10 * 60), auth_code)
-            .await
-            .map_err(|_| {
-                oauth_utils::auth_code_reply::stop_listeners();
-                theseus::ErrorKind::OtherError(
-                    "Browser sign-in timed out".into(),
-                )
-                .as_error()
-            })?;
+	let auth_code = tokio::time::timeout(
+		StdDuration::from_secs(10 * 60),
+		listener_tasks.join_next(),
+	)
+	.await
+	.map_err(|_| {
+		theseus::ErrorKind::OtherError("Browser sign-in timed out".into())
+			.as_error()
+	})?
+	.ok_or_else(|| {
+		theseus::ErrorKind::OtherError(
+			"Browser sign-in listener is unavailable".into(),
+		)
+		.as_error()
+	})?;
     let auth_code = auth_code.map_err(|error| {
         theseus::ErrorKind::OtherError(format!(
             "Browser sign-in listener stopped unexpectedly: {error}"

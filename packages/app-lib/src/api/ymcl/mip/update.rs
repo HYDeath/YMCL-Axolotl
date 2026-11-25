@@ -504,7 +504,11 @@ fn hash_pending_files(pending: &[PendingHash]) -> crate::Result<Vec<String>> {
         }
         for worker in workers {
             match worker.join() {
-                Ok(result) => result?,
+                Ok(Ok(probe)) => probe,
+        Ok(Err(error)) => {
+            tracing::warn!("MIP probe unavailable: {error}");
+            return Ok(());
+        }
                 Err(panic) => std::panic::resume_unwind(panic),
             }
         }
@@ -626,6 +630,13 @@ pub async fn check_instance(
     instance_id: &str,
     apply: bool,
 ) -> crate::Result<YmclUpdateCheck> {
+    let _guard = crate::api::instance::lock_instance_maintenance(instance_id).await;
+    let dir = crate::api::instance::get_full_path(instance_id).await?;
+    super::apply::recover(&dir)?;
+    check_instance_locked(instance_id, apply).await
+}
+
+async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<YmclUpdateCheck> {
     let state = State::get().await?;
     let instance_dir = crate::api::instance::get_full_path(instance_id).await?;
 
@@ -769,11 +780,12 @@ pub async fn check_instance(
         &plan,
         &entries,
         &fetcher,
+        None,
         progress.as_mut(),
     )
     .await?;
     let new_state = outcome.new_state;
-    state::save(&instance_dir, &new_state).await?;
+
 
     Ok(YmclUpdateCheck {
         managed: true,
@@ -839,9 +851,11 @@ fn unchanged(pack_state: &MipPackState, reason: &str) -> YmclUpdateCheck {
 /// not minutes; an actual update download runs to completion. Errors are
 /// returned for the launch path to log and launch the local state anyway.
 pub async fn pre_launch_update(instance_id: &str) -> crate::Result<()> {
+    let dir = crate::api::instance::get_full_path(instance_id).await?;
+    super::apply::recover(&dir)?;
     let probe = match tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        check_instance(instance_id, false),
+        check_instance_locked(instance_id, false),
     )
     .await
     {
@@ -860,7 +874,7 @@ pub async fn pre_launch_update(instance_id: &str) -> crate::Result<()> {
     if up_to_date {
         return Ok(());
     }
-    let applied = check_instance(instance_id, true).await?;
+    let applied = check_instance_locked(instance_id, true).await?;
     tracing::info!(
         "MIP pre-launch updated pack {} to {}",
         applied.pack_id.as_deref().unwrap_or("?"),
@@ -998,8 +1012,10 @@ pub async fn set_features(
     instance_id: &str,
     selected: Vec<String>,
 ) -> crate::Result<YmclUpdateResult> {
+    let _guard = crate::api::instance::lock_instance_maintenance(instance_id).await;
     let state = State::get().await?;
     let instance_dir = crate::api::instance::get_full_path(instance_id).await?;
+    super::apply::recover(&instance_dir)?;
     let Some(pack_state) = state::load(&instance_dir).await? else {
         return Err(crate::ErrorKind::OtherError(
             "This instance is not a MIP-managed instance".to_string(),
@@ -1084,21 +1100,17 @@ pub async fn set_features(
         &entries,
     )
     .await;
-    let mut outcome = apply_update(
+    let outcome = apply_update(
         &instance_dir,
         &pack_state,
         &manifest,
         &plan,
         &entries,
         &fetcher,
+        Some(selected),
         progress.as_mut(),
     )
     .await?;
-    // build_new_state 会把 default feature 并入；这里以玩家显式选择为准。
-    outcome.new_state.selected_features = selected;
-    outcome.new_state.version = pack_state.version.clone();
-    state::save(&instance_dir, &outcome.new_state).await?;
-
     Ok(YmclUpdateResult {
         applied: !plan.changes.is_empty() || !plan.deletions.is_empty(),
         staged_files: outcome.staged_files,

@@ -11,7 +11,7 @@
 //! [RFC 8252]: https://datatracker.ietf.org/doc/html/rfc8252
 
 use std::{
-    net::SocketAddr,
+    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
     sync::{LazyLock, Mutex},
     time::Duration,
 };
@@ -37,31 +37,63 @@ pub async fn listen(
     listen_with_listener(listener, listen_socket_tx).await
 }
 
-/// Starts a temporary HTTP server on a registered loopback callback address.
-pub async fn listen_fixed(
-    address: SocketAddr,
+/// Starts a temporary HTTP server on a fixed port, listening on both IPv4 and IPv6 loopback.
+///
+/// `localhost` may resolve to either `127.0.0.1` or `::1` depending on the browser and OS
+/// resolver order. A service registered as `http://localhost:<port>/...` therefore has to
+/// accept both families, otherwise the redirect silently fails on whichever family the
+/// browser picked (typically `::1` on Windows).
+pub async fn listen_fixed_loopback(
+    port: u16,
     listen_socket_tx: oneshot::Sender<Result<SocketAddr, theseus::Error>>,
 ) -> Result<Option<AuthorizationCodeReply>, theseus::Error> {
-    let listener = tokio::net::TcpListener::bind(address).await;
-    listen_with_listener(listener, listen_socket_tx).await
+    let mut listeners = Vec::new();
+    let mut first_error = None;
+    let mut bound_address = None;
+
+    for address in [
+        SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), port),
+        SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), port),
+    ] {
+        match tokio::net::TcpListener::bind(address).await {
+            Ok(listener) => {
+                if bound_address.is_none() {
+                    bound_address = Some(address);
+                }
+                listeners.push(listener);
+            }
+            Err(e) => {
+                // A missing IPv6 stack is expected on some systems; only fail when
+                // nothing at all could be bound.
+                first_error.get_or_insert(e);
+            }
+        }
+    }
+
+    if listeners.is_empty() {
+        let error_msg = format!(
+            "Failed to bind auth code reply socket: {}",
+            first_error
+                .map(|e| e.to_string())
+                .unwrap_or_else(|| "no loopback interface available".to_string())
+        );
+        listen_socket_tx
+            .send(Err(ErrorKind::OtherError(error_msg.clone()).into()))
+            .ok();
+        return Err(ErrorKind::OtherError(error_msg).into());
+    }
+
+    listen_with_listeners(listeners, bound_address, listen_socket_tx).await
 }
 
 async fn listen_with_listener(
     listener: Result<tokio::net::TcpListener, std::io::Error>,
     listen_socket_tx: oneshot::Sender<Result<SocketAddr, theseus::Error>>,
 ) -> Result<Option<AuthorizationCodeReply>, theseus::Error> {
-    let listener = match listener {
+    match listener {
         Ok(listener) => {
-            listen_socket_tx
-                .send(listener.local_addr().map_err(|e| {
-                    ErrorKind::OtherError(format!(
-                        "Failed to get auth code reply socket address: {e}"
-                    ))
-                    .into()
-                }))
-                .ok();
-
-            listener
+            let bound_address = listener.local_addr().ok();
+            listen_with_listeners(vec![listener], bound_address, listen_socket_tx).await
         }
         Err(e) => {
             let error_msg =
@@ -71,12 +103,61 @@ async fn listen_with_listener(
                 .send(Err(ErrorKind::OtherError(error_msg.clone()).into()))
                 .ok();
 
+            Err(ErrorKind::OtherError(error_msg).into())
+        }
+    }
+}
+
+/// Serves the reply loop over every bound listener until a code arrives or listening stops.
+///
+/// Accept loops run as abortable tasks so that closing this function releases the callback
+/// port; a leaked accept task would keep the registered port bound and break the next login.
+async fn listen_with_listeners(
+    listeners: Vec<tokio::net::TcpListener>,
+    bound_address: Option<SocketAddr>,
+    listen_socket_tx: oneshot::Sender<Result<SocketAddr, theseus::Error>>,
+) -> Result<Option<AuthorizationCodeReply>, theseus::Error> {
+    let bound_address = match bound_address {
+        Some(address) => address,
+        None => {
+            let error_msg = "Failed to get auth code reply socket address".to_string();
+            listen_socket_tx
+                .send(Err(ErrorKind::OtherError(error_msg.clone()).into()))
+                .ok();
             return Err(ErrorKind::OtherError(error_msg).into());
         }
     };
+    listen_socket_tx.send(Ok(bound_address)).ok();
 
     let mut auth_code = Mutex::new(None);
     let mut shutdown_notification = SERVER_SHUTDOWN.subscribe();
+    let (socket_tx, mut socket_rx) = tokio::sync::mpsc::channel(16);
+	let mut accept_tasks = tokio::task::JoinSet::new();
+
+    for listener in listeners {
+        let socket_tx = socket_tx.clone();
+        let mut task_shutdown = SERVER_SHUTDOWN.subscribe();
+		accept_tasks.spawn(async move {
+            loop {
+                let accepted = tokio::select! {
+                    biased;
+                    _ = task_shutdown.recv() => break,
+                    accepted = listener.accept() => accepted,
+                };
+                match accepted {
+                    Ok((socket, _)) => {
+                        if socket_tx.send(socket).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(e) => {
+                        tracing::warn!("Failed to accept auth code reply: {e}");
+                    }
+                }
+            }
+		});
+    }
+    drop(socket_tx);
 
     while auth_code.get_mut().unwrap().is_none() {
         let client_socket = tokio::select! {
@@ -84,13 +165,10 @@ async fn listen_with_listener(
             _ = shutdown_notification.recv() => {
                 break;
             }
-            conn_accept_result = listener.accept() => {
-                match conn_accept_result {
-                    Ok((socket, _)) => socket,
-                    Err(e) => {
-                        tracing::warn!("Failed to accept auth code reply: {e}");
-                        continue;
-                    }
+            received = socket_rx.recv() => {
+                match received {
+                    Some(socket) => socket,
+                    None => break,
                 }
             }
         };
@@ -109,6 +187,8 @@ async fn listen_with_listener(
             tracing::warn!("Failed to handle auth code reply: {e}");
         }
     }
+
+	accept_tasks.shutdown().await;
 
     Ok(auth_code.into_inner().unwrap())
 }
