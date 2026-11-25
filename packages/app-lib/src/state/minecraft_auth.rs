@@ -1286,10 +1286,14 @@ impl DeviceTokenPair {
     }
 }
 
-const MICROSOFT_CLIENT_ID: &str = "c7104738-eff0-4fc9-a4ad-59e2c72ec691";
+/// YuDream 自有的 Azure public client（应用名 3Wind1）；须与后台“正版绑定”里填写的
+/// Client ID 保持一致，并已在该应用注册启动器的重定向 URI。
+const MICROSOFT_CLIENT_ID: &str = "21df569f-fde2-4566-8d60-fa1fd891aaff";
 const AUTH_REPLY_URL: &str = "https://login.live.com/oauth20_desktop.srf";
+/// 外部浏览器回调：Azure 只接受 https 或 localhost 的 http 回调，故用 localhost
+/// （须与 Azure 应用里登记的整串完全一致）。监听端同时绑定 IPv4/IPv6 回环。
 const BROWSER_AUTH_REPLY_URL: &str =
-    "http://127.0.0.1:53682/oauth/microsoft/callback";
+    "http://localhost:53682/oauth/microsoft/callback";
 const MICROSOFT_AUTHORIZE_URL: &str =
     "https://login.microsoftonline.com/consumers/oauth2/v2.0/authorize";
 const MICROSOFT_TOKEN_URL: &str =

@@ -1,18 +1,9 @@
 //! Apply pipeline (MIP WF-5 steps 7-9): materializes an [`UpdatePlan`]
 //! against an instance directory.
 //!
-//! Transaction model:
-//! 1. **Stage** (zero-risk): download every needed object into
-//!    `.pack-staging/`, verifying sha512; copy `Move` sources there too.
-//!    Hard failures abort with the instance untouched. Recoverable
-//!    failures (download/checksum) on paths that already exist locally are
-//!    skipped so one bad remote object cannot block the rest of the update.
-//! 2. **Backup**: instance files that will be overwritten or deleted are
-//!    copied into `.pack-backup/`.
-//! 3. **Commit**: move staged content in, apply deletions. On failure the
-//!    backup is restored and the error surfaced; on success the backup and
-//!    staging are removed and the caller writes the new pack state.
-
+//! Required objects are verified before the instance is changed. A complete
+//! undo journal remains available until files and pack state are committed.
+ 
 use async_trait::async_trait;
 use sha2::{Digest, Sha512};
 use std::collections::HashMap;
@@ -167,8 +158,7 @@ impl ApplyProgress {
 }
 
 /// Applies `plan` to `instance_dir`. `entry_by_path` maps each planned
-/// change path to its target manifest entry. The new state is returned; the
-/// caller persists it ( WF-5 step 9 ) via [`super::state::save`]. `progress`
+/// change path to its target manifest entry. Files and state commit together. `progress`
 /// receives one [`ApplyProgress::step`] per attempted change.
 pub async fn apply_update<F>(
     instance_dir: &Path,
@@ -177,6 +167,7 @@ pub async fn apply_update<F>(
     plan: &UpdatePlan,
     entry_by_path: &HashMap<String, MipFileEntry>,
     fetcher: &F,
+    selection: Option<Vec<String>>,
     mut progress: Option<&mut ApplyProgress>,
 ) -> crate::Result<ApplyOutcome>
 where
@@ -187,12 +178,7 @@ where
     let staging = instance_dir.join(STAGING_DIR_NAME);
     let backup = instance_dir.join(BACKUP_DIR_NAME);
 
-    // Clean leftovers from an interrupted run before starting (WF-4/5
-    // reentrancy): stale staging/backup dirs are reconstructible.
-    if staging.exists() || backup.exists() {
-        tokio::fs::remove_dir_all(&staging).await.ok();
-        tokio::fs::remove_dir_all(&backup).await.ok();
-    }
+    recover(instance_dir)?;
     tokio::fs::create_dir_all(&staging).await?;
 
     let stage_result = stage_all(
@@ -214,40 +200,26 @@ where
         }
     };
 
-    // Backup phase: every instance file about to be overwritten or deleted.
-    // Skipped changes leave the local file alone, so they are not backed up
-    // and are not committed either (nothing was staged for them).
-    let mut backed_up: Vec<PathBuf> = Vec::new();
-    let backup_result =
-        backup_targets(instance_dir, &backup, plan, &skipped_files).await;
-    if let Err(error) = backup_result {
-        restore_backup(instance_dir, &backup).await;
-        tokio::fs::remove_dir_all(&staging).await.ok();
+    let mut new_state = build_new_state(base, target, plan, entry_by_path, &skipped_files);
+    if let Some(selection) = selection {
+        new_state.selected_features = selection;
+    }
+    prepare_backup(instance_dir, plan, &skipped_files)?;
+    let result = async {
+        commit(instance_dir, &staging, plan, &skipped_files).await?;
+        super::state::save(instance_dir, &new_state).await?;
+        // Atomically retire the journal before deleting any of its contents.
+        std::fs::rename(&backup, staging.join(".pack-originals"))?;
+        Ok::<(), crate::Error>(())
+    }.await;
+    if let Err(error) = result {
+        recover(instance_dir)?;
         return Err(error);
     }
-    backed_up.push(backup.clone());
-
-    // Commit phase: move staged content in, then delete.
-    let commit_result =
-        commit(instance_dir, &staging, plan, &skipped_files).await;
-    if let Err(error) = commit_result {
-        restore_backup(instance_dir, &backup).await;
-        tokio::fs::remove_dir_all(&staging).await.ok();
-        tokio::fs::remove_dir_all(&backup).await.ok();
-        return Err(error);
-    }
-
     tokio::fs::remove_dir_all(&staging).await.ok();
-    tokio::fs::remove_dir_all(&backup).await.ok();
 
     Ok(ApplyOutcome {
-        new_state: build_new_state(
-            base,
-            target,
-            plan,
-            entry_by_path,
-            &skipped_files,
-        ),
+        new_state,
         staged_files: plan.changes.len() - skipped_files.len(),
         deleted_files: plan.deletions.len(),
         skipped_files,
@@ -297,28 +269,13 @@ where
                 if source_exists {
                     tokio::fs::copy(&source, &destination).await?;
                 }
-                if base
+                if !source_exists || base
                     .files
                     .get(from.as_str())
                     .is_none_or(|base_file| base_file.sha512 != entry.sha512)
                 {
-                    match fetch_verified(fetcher, entry).await {
-                        Ok(bytes) => {
-                            tokio::fs::write(&destination, bytes).await?;
-                        }
-                        Err(error) if source_exists => {
-                            // Keep the copied local content; report the skip.
-                            tracing::warn!(
-                                "Keeping local {} after move fetch failed: {error}",
-                                change.path
-                            );
-                            skipped.push(SkippedFile {
-                                path: change.path.clone(),
-                                reason: error.to_string(),
-                            });
-                        }
-                        Err(error) => return Err(error),
-                    }
+                    let bytes = fetch_verified(fetcher, entry).await?;
+                    tokio::fs::write(&destination, bytes).await?;
                 }
             }
             ChangeAction::SeedIfMissing => {
@@ -356,26 +313,8 @@ where
                 }
             }
             ChangeAction::Add | ChangeAction::Replace => {
-                let local_exists =
-                    instance_dir.join(sanitize(&change.path)?).exists();
-                match fetch_verified(fetcher, entry).await {
-                    Ok(bytes) => {
-                        tokio::fs::write(&destination, bytes).await?;
-                    }
-                    Err(error) if local_exists => {
-                        // One bad remote object must not block the rest of
-                        // the update when a local copy is already in place.
-                        tracing::warn!(
-                            "Keeping local {} after fetch failed: {error}",
-                            change.path
-                        );
-                        skipped.push(SkippedFile {
-                            path: change.path.clone(),
-                            reason: error.to_string(),
-                        });
-                    }
-                    Err(error) => return Err(error),
-                }
+                let bytes = fetch_verified(fetcher, entry).await?;
+                tokio::fs::write(&destination, bytes).await?;
             }
             // Deletions never appear in plan.changes (they live in
             // UpdatePlan.deletions and need no download).
@@ -406,35 +345,73 @@ fn is_skipped(skipped: &[SkippedFile], path: &str) -> bool {
     skipped.iter().any(|item| item.path == path)
 }
 
-/// Stage 2: copy files that commit will overwrite or delete into backup.
-async fn backup_targets(
-    instance_dir: &Path,
-    backup: &Path,
-    plan: &UpdatePlan,
-    skipped: &[SkippedFile],
-) -> crate::Result<()> {
-    let mut targets: Vec<String> = plan.deletions.clone();
+/// Publish the journal only after all original files have been copied.
+fn prepare_backup(instance: &Path, plan: &UpdatePlan, skipped: &[SkippedFile]) -> crate::Result<()> {
+    use std::collections::BTreeSet;
+    use std::fs;
+    let staging = instance.join(STAGING_DIR_NAME);
+    let draft = staging.join(".pack-originals");
+    fs::create_dir(&draft)?;
+    let mut paths = BTreeSet::new();
+    for path in &plan.deletions {
+        sanitize(path)?;
+        paths.insert(path.clone());
+    }
     for change in &plan.changes {
-        if is_skipped(skipped, &change.path) {
-            continue;
-        }
+        if is_skipped(skipped, &change.path) { continue; }
+        sanitize(&change.path)?;
         match &change.action {
-            ChangeAction::Replace => targets.push(change.path.clone()),
-            ChangeAction::Move { from } => targets.push(from.clone()),
-            _ => {}
+            ChangeAction::MergeDegrade => { paths.insert(format!("{}{PACK_NEW_SUFFIX}", change.path)); }
+            ChangeAction::Move { from } => {
+                sanitize(from)?;
+                paths.insert(from.clone());
+                paths.insert(change.path.clone());
+            }
+            _ => { paths.insert(change.path.clone()); }
         }
     }
-    for path in targets {
-        let source = instance_dir.join(sanitize(&path)?);
-        if !source.exists() {
-            continue;
+    paths.insert(super::state::STATE_FILE_NAME.into());
+    let mut journal = Vec::new();
+    for (index, path) in paths.into_iter().enumerate() {
+        let source = instance.join(&path);
+        let existed = source.try_exists()?;
+        if existed {
+            let saved = draft.join(index.to_string());
+            fs::copy(&source, &saved)?;
+            fs::OpenOptions::new().write(true).open(saved)?.sync_all()?;
         }
-        let destination = backup.join(sanitize(&path)?);
-        if let Some(parent) = destination.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        tokio::fs::copy(&source, &destination).await?;
+        journal.push((path, existed));
     }
+    let index = draft.join("paths.json");
+    fs::write(&index, serde_json::to_vec(&journal)?)?;
+    fs::OpenOptions::new().write(true).open(index)?.sync_all()?;
+    fs::rename(draft, instance.join(BACKUP_DIR_NAME))?;
+    Ok(())
+}
+
+/// Recovery is repeatable. Keep all originals if any restoration fails.
+pub(super) fn recover(instance: &Path) -> crate::Result<()> {
+    use std::fs;
+    let backup = instance.join(BACKUP_DIR_NAME);
+    let staging = instance.join(STAGING_DIR_NAME);
+    if backup.try_exists()? {
+        let journal: Vec<(String, bool)> = serde_json::from_slice(
+            &fs::read(backup.join("paths.json")).map_err(|e| crate::ErrorKind::OtherError(
+                format!("Cannot read pack recovery journal at {}: {e}", backup.display())
+            ))?
+        )?;
+        for (index, (path, existed)) in journal.iter().enumerate() {
+            if path != super::state::STATE_FILE_NAME { sanitize(path)?; }
+            let target = instance.join(path);
+            if *existed {
+                if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
+                fs::copy(backup.join(index.to_string()), &target)?;
+            } else if target.try_exists()? { fs::remove_file(&target)?; }
+        }
+        fs::create_dir_all(&staging)?;
+        fs::rename(&backup, staging.join(".pack-originals"))?;
+    }
+    if staging.try_exists()? { fs::remove_dir_all(staging)?; }
     Ok(())
 }
 
@@ -501,47 +478,12 @@ async fn commit(
     Ok(())
 }
 
-/// Restores every backed-up file. Used when the commit phase fails; best
-/// effort per file, mirroring MIP WF-5's "instance stays on the old version"
-/// guarantee.
-async fn restore_backup(instance_dir: &Path, backup: &Path) {
-    if !backup.exists() {
-        return;
-    }
-    restore_recursive_sync(instance_dir, backup, backup);
-    tokio::fs::remove_dir_all(backup).await.ok();
-}
-
-fn restore_recursive_sync(
-    instance_dir: &Path,
-    backup_root: &Path,
-    current: &Path,
-) {
-    let Ok(entries) = std::fs::read_dir(current) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            restore_recursive_sync(instance_dir, backup_root, &path);
-        } else {
-            let Ok(relative) = path.strip_prefix(backup_root) else {
-                continue;
-            };
-            let target = instance_dir.join(relative);
-            if let Some(parent) = target.parent() {
-                std::fs::create_dir_all(parent).ok();
-            }
-            std::fs::copy(&path, &target).ok();
-        }
-    }
-}
-
 fn sanitize(relative: &str) -> crate::Result<PathBuf> {
     let path = PathBuf::from(relative);
     if path.is_absolute()
         || relative.contains("..")
-        || relative.starts_with('/')
+        || relative.contains([':', '\\'])
+        || relative.split('/').any(|part| part.is_empty() || part == "." || part.to_ascii_lowercase().trim_end_matches([' ', '.']).starts_with(".pack-"))
     {
         return Err(crate::ErrorKind::OtherError(format!(
             "Unsafe pack path {relative}"
@@ -771,7 +713,7 @@ mod tests {
         ]);
 
         let outcome = apply_update(
-            instance, &base, &target, &plan, &entries, &fetcher, None,
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
         )
         .await
         .unwrap();
@@ -825,7 +767,7 @@ mod tests {
         let fetcher = MemoryFetcher::new(&[]);
 
         let outcome = apply_update(
-            instance, &base, &target, &plan, &entries, &fetcher, None,
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
         )
         .await
         .unwrap();
@@ -866,7 +808,7 @@ mod tests {
             b"author options",
         )]);
 
-        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None)
+        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None)
             .await
             .unwrap();
 
@@ -901,7 +843,7 @@ mod tests {
             b"author-updated",
         )]);
 
-        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None)
+        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None)
             .await
             .unwrap();
 
@@ -921,7 +863,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn checksum_failure_keeps_local_and_skips_file() {
+    async fn checksum_failure_preserves_both_original_files() {
         let dir = tempfile::tempdir().unwrap();
         let instance = dir.path();
         write_instance(instance, "mods/a.jar", b"original").await;
@@ -954,33 +896,13 @@ mod tests {
             (hash(new_b).as_str(), new_b.as_slice()),
         ]);
 
-        let outcome = apply_update(
-            instance, &base, &target, &plan, &entries, &fetcher, None,
-        )
-        .await
-        .unwrap();
-
-        // Local content kept for the failed file; the rest of the update applied.
-        assert_eq!(
-            tokio::fs::read(instance.join("mods/a.jar")).await.unwrap(),
-            b"original"
-        );
-        assert_eq!(
-            tokio::fs::read(instance.join("mods/b.jar")).await.unwrap(),
-            new_b
-        );
+        let result = apply_update(
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
+        ).await;
+        assert!(result.is_err());
+        assert_eq!(tokio::fs::read(instance.join("mods/a.jar")).await.unwrap(), b"original");
+        assert_eq!(tokio::fs::read(instance.join("mods/b.jar")).await.unwrap(), b"keep-b");
         assert!(!instance.join(STAGING_DIR_NAME).exists());
-        assert_eq!(outcome.skipped_files.len(), 1);
-        assert_eq!(outcome.skipped_files[0].path, "mods/a.jar");
-        // Skipped path keeps its previous recorded hash so the next update retries.
-        assert_eq!(
-            outcome.new_state.files.get("mods/a.jar").unwrap().sha512,
-            hash(b"original")
-        );
-        assert_eq!(
-            outcome.new_state.files.get("mods/b.jar").unwrap().sha512,
-            hash(new_b)
-        );
     }
 
     #[tokio::test]
@@ -997,12 +919,35 @@ mod tests {
             MemoryFetcher::new(&[(bad_hash.as_str(), b"corrupt".as_slice())]);
 
         let result = apply_update(
-            instance, &base, &target, &plan, &entries, &fetcher, None,
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
         )
         .await;
         assert!(result.is_err());
         assert!(!instance.join("mods/required.jar").exists());
         assert!(!instance.join(STAGING_DIR_NAME).exists());
+    }
+
+    #[tokio::test]
+    async fn interrupted_commit_restores_version_and_removes_new_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let instance = dir.path();
+        let mut base = MipPackState::default();
+        base.version = "1".into();
+        base.files.insert("mods/old.jar".into(), state_file_from(b"old"));
+        state::save(instance, &base).await.unwrap();
+        write_instance(instance, "mods/old.jar", b"old").await;
+        let target = manifest("2", vec![entry("mods/new.jar", &hash(b"new"))]);
+        let (plan, _) = plan_for(&base, &target, &HashMap::from([("mods/old.jar".into(), hash(b"old"))]));
+        std::fs::create_dir(instance.join(STAGING_DIR_NAME)).unwrap();
+        prepare_backup(instance, &plan, &[]).unwrap();
+        std::fs::remove_file(instance.join("mods/old.jar")).unwrap();
+        write_instance(instance, "mods/new.jar", b"new").await;
+        write_instance(instance, state::STATE_FILE_NAME, b"interrupted").await;
+        recover(instance).unwrap();
+        recover(instance).unwrap();
+        assert_eq!(std::fs::read(instance.join("mods/old.jar")).unwrap(), b"old");
+        assert!(!instance.join("mods/new.jar").exists());
+        assert_eq!(state::load(instance).await.unwrap(), Some(base));
     }
 
     #[tokio::test]
