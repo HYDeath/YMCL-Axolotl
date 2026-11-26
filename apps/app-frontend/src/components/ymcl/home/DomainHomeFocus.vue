@@ -117,7 +117,12 @@ function reload() {
 	active.value = null
 	states.value = {}
 	if (!sources.value.some((item) => item.id === selected.value)) selected.value = ''
-	if (store.isPersonal || store.loginRequired || store.loadingManifest) return
+	if (
+		store.isPersonal ||
+		(store.loginRequired && !store.isYaoguangDomain) ||
+		store.loadingManifest
+	)
+		return
 	for (const binding of sources.value) {
 		states.value[binding.id] = {
 			envelope: normalizeYmclEnvelope(null),

@@ -86,7 +86,13 @@ export const useYmclStore = defineStore('ymclStore', {
 		domainHomeLanding: (state) =>
 			normalizeDomainHomeLanding((state.manifest?.home as YmclHomeProfile | undefined)?.landing),
 		showDomainLanding(): boolean {
-			return !this.isPersonal && !this.loginRequired && this.domainHomeLanding.enabled
+			// 瑶光天工 shows its home (public highlights, sign-in prompt in the launch
+			// area) before sign-in; other domains keep content behind the session.
+			return (
+				!this.isPersonal &&
+				(!this.loginRequired || this.isYaoguangDomain) &&
+				this.domainHomeLanding.enabled
+			)
 		},
 		/**
 		 * Domain-hosted home layout (YAP §6.5 home capability) mapped onto the

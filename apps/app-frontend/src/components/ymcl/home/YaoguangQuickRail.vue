@@ -7,7 +7,7 @@ import { splitDataSourceId } from '@/helpers/ymcl-home'
 import { dataSourceNavIcon, domainPageRoute } from '@/helpers/ymcl-domain'
 import { useYmclStore } from '@/store/ymcl'
 
-/** Vertical shortcut rail on the 瑶光天工 home: one button per published domain page. */
+/** Shortcut rail in the 瑶光天工 home header: one button per published domain page. */
 const store = useYmclStore()
 const { formatMessage } = useVIntl()
 const messages = defineMessages({
@@ -44,19 +44,19 @@ const links = computed(() =>
 
 <style scoped>
 .yg-rail {
-	@apply flex flex-col gap-2 rounded-full p-1.5 backdrop-blur-md;
+	@apply flex gap-1 rounded-full p-1 backdrop-blur-md;
 	border: 1px solid rgb(232 199 125 / 20%);
 	background: rgb(11 21 23 / 50%);
 }
 .yg-rail-link {
-	@apply relative grid size-10 place-items-center rounded-full text-white/80 transition-colors hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white;
+	@apply relative grid size-9 place-items-center rounded-full text-white/80 transition-colors hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-white;
 }
 .yg-rail-link:hover {
 	color: #e8c77d;
 	background: rgb(45 102 99 / 60%);
 }
 .yg-rail-tip {
-	@apply pointer-events-none absolute right-full mr-2 whitespace-nowrap rounded-md px-2 py-1 text-xs opacity-0 transition-opacity;
+	@apply pointer-events-none absolute left-1/2 top-full z-10 mt-2 -translate-x-1/2 whitespace-nowrap rounded-md px-2 py-1 text-xs opacity-0 transition-opacity;
 	background: rgb(11 21 23 / 85%);
 }
 .yg-rail-link:hover .yg-rail-tip,

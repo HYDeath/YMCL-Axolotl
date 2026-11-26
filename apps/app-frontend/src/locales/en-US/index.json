@@ -18296,6 +18296,12 @@
 	"app.ymcl.yaoguang.rail.label": {
 		"message": "Shortcuts"
 	},
+	"app.ymcl.yaoguang.dock.sign-in": {
+		"message": "Sign in to play"
+	},
+	"app.ymcl.yaoguang.dock.sign-in-caption": {
+		"message": "Sign in with your website account to download the pack and join"
+	},
 	"app.ymcl.design.description": {
 		"message": "Configure home backgrounds, highlights, music and cards for every member. Publishing makes the changes visible to everyone."
 	},

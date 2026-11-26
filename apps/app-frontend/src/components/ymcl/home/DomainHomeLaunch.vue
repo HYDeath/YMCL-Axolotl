@@ -2,6 +2,7 @@
 import {
 	DownloadIcon,
 	FolderOpenIcon,
+	LogInIcon,
 	PlayIcon,
 	RefreshCwIcon,
 	SpinnerIcon,
@@ -99,6 +100,11 @@ let disposed = false
 
 const messages = defineMessages({
 	title: { id: 'app.ymcl.landing.quick-play', defaultMessage: 'Quick play' },
+	signIn: { id: 'app.ymcl.yaoguang.dock.sign-in', defaultMessage: 'Sign in to play' },
+	signInCaption: {
+		id: 'app.ymcl.yaoguang.dock.sign-in-caption',
+		defaultMessage: 'Sign in with your website account to download the pack and join',
+	},
 	checking: { id: 'app.ymcl.landing.transfer.checking', defaultMessage: 'Checking for updates' },
 	downloading: {
 		id: 'app.ymcl.landing.transfer.downloading',
@@ -591,7 +597,19 @@ onUnmounted(() => {
 
 <template>
 	<section class="min-w-0 text-white" :aria-label="formatMessage(messages.title)">
-		<template v-if="server">
+		<template v-if="yaoguang && store.loginRequired">
+			<YaoguangLaunchDock
+				class="ml-auto mt-5"
+				:label="formatMessage(messages.signIn)"
+				action="launch"
+				:caption="formatMessage(messages.signInCaption)"
+				:disabled="props.preview"
+				@activate="store.requireLogin(true)"
+			>
+				<template #icon><LogInIcon /></template>
+			</YaoguangLaunchDock>
+		</template>
+		<template v-else-if="server">
 			<YaoguangServerTabs
 				v-if="yaoguang"
 				:servers="servers"

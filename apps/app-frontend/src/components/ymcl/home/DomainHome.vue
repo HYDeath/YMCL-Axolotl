@@ -10,6 +10,7 @@ import { defineMessages, useVIntl } from '@modrinth/ui'
 import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
+import yaoguangBackground from '@/assets/yaoguang/home-background.webp'
 import DomainImg from '@/components/ymcl/DomainImg.vue'
 import { YAOGUANG_DEFAULT_FOCUS_SOURCES } from '@/helpers/yaoguang-domain'
 import { resolveDomainImageUrl } from '@/helpers/ymcl-domain-image'
@@ -152,26 +153,12 @@ function onFocusOut(event: FocusEvent) {
 					@error="onVideoError"
 				/>
 			</Transition>
-			<svg
+			<img
 				v-if="yaoguang && !slides.length"
-				class="yg-mountains"
-				viewBox="0 0 1600 600"
-				preserveAspectRatio="xMidYMax slice"
-			>
-				<path
-					class="yg-mountains-far"
-					d="M0 420 C120 380 180 300 260 310 C340 320 380 250 470 230 C560 210 600 300 690 290 C780 280 820 200 920 180 C1020 160 1080 260 1170 270 C1260 280 1320 220 1410 230 C1500 240 1560 300 1600 310 L1600 600 L0 600 Z"
-				/>
-				<path
-					class="yg-mountains-mid"
-					d="M0 480 C90 460 150 400 230 410 C320 420 360 360 450 350 C540 340 590 420 680 430 C770 440 830 360 930 340 C1030 320 1090 400 1190 410 C1290 420 1350 370 1440 380 C1520 390 1570 430 1600 440 L1600 600 L0 600 Z"
-				/>
-				<path
-					class="yg-mountains-near"
-					d="M0 540 C110 520 200 470 300 490 C400 510 470 460 570 470 C670 480 740 530 850 520 C960 510 1030 470 1140 480 C1250 490 1330 530 1430 520 C1510 512 1570 500 1600 505 L1600 600 L0 600 Z"
-				/>
-				<circle class="yg-moon" cx="1240" cy="150" r="54" />
-			</svg>
+				:src="yaoguangBackground"
+				alt=""
+				class="domain-home-background yg-art is-current"
+			/>
 		</div>
 		<div class="domain-home-shade" aria-hidden="true" />
 		<header class="domain-home-header shrink-0">
@@ -185,6 +172,7 @@ function onFocusOut(event: FocusEvent) {
 				</div>
 			</div>
 			<div v-if="yaoguang" class="ml-auto flex min-w-0 items-center gap-3">
+				<YaoguangQuickRail v-if="!preview" />
 				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
 				<DomainHomeProfile v-if="!preview" />
 			</div>
@@ -211,6 +199,12 @@ function onFocusOut(event: FocusEvent) {
 					</div>
 				</Transition>
 			</div>
+			<DomainHomeFocus
+				v-if="focusSources.length && yaoguang"
+				class="yg-home-news"
+				:sources="focusSources"
+				:preview="preview"
+			/>
 			<div v-if="focusSources.length && !yaoguang" class="relative min-h-0 min-w-0">
 				<DomainHomeFocus
 					class="min-h-0 max-h-full min-[901px]:absolute min-[901px]:inset-x-0 min-[901px]:top-1/2 min-[901px]:-translate-y-1/2"
@@ -270,16 +264,8 @@ function onFocusOut(event: FocusEvent) {
 			</button>
 		</nav>
 
-		<YaoguangQuickRail v-if="yaoguang && !preview" class="yg-home-rail" />
 		<footer class="domain-home-footer mt-auto shrink-0">
-			<div v-if="yaoguang" class="flex min-w-0 items-end">
-				<DomainHomeFocus
-					v-if="focusSources.length"
-					class="yg-home-news w-full max-w-[26rem]"
-					:sources="focusSources"
-					:preview="preview"
-				/>
-			</div>
+			<div v-if="yaoguang" aria-hidden="true" />
 			<div v-else class="domain-home-ambience flex min-w-0 flex-col items-start gap-3">
 				<DomainHomeProfile v-if="!preview" />
 				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
@@ -513,8 +499,8 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home--yaoguang .domain-home-shade {
 	background:
-		linear-gradient(0deg, rgb(6 14 15 / 88%), transparent 62%),
-		linear-gradient(90deg, rgb(6 14 15 / 55%), transparent 70%),
+		linear-gradient(0deg, rgb(8 10 30 / 70%), transparent 40%),
+		linear-gradient(270deg, rgb(8 10 30 / 55%), transparent 55%),
 		radial-gradient(ellipse at 50% 120%, rgb(45 102 99 / 35%), transparent 60%),
 		rgb(0 0 0 / var(--domain-home-overlay));
 }
@@ -568,33 +554,33 @@ function onFocusOut(event: FocusEvent) {
 	border-color: rgb(232 199 125 / 55%);
 	color: var(--yg-gold);
 }
-.domain-home--yaoguang .yg-mountains {
-	position: absolute;
-	inset: auto 0 0;
-	width: 100%;
-	height: 75%;
+.domain-home--yaoguang .yg-art {
+	object-position: 30% center;
 }
-.yg-mountains-far {
-	fill: rgb(45 102 99 / 22%);
+.domain-home--yaoguang .domain-home-main {
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	justify-items: end;
+	align-content: start;
+	gap: 1.25rem;
+	min-height: 0;
 }
-.yg-mountains-mid {
-	fill: rgb(29 58 58 / 55%);
+.domain-home--yaoguang .domain-home-intro {
+	padding-top: clamp(0.5rem, 6vh, 4rem);
+	max-width: min(34rem, 52%);
+	text-align: right;
 }
-.yg-mountains-near {
-	fill: rgb(11 21 23 / 85%);
+.domain-home--yaoguang .domain-home-intro h1 {
+	max-width: none;
+	font-size: clamp(2rem, 4vw, 3.5rem);
 }
-.yg-moon {
-	fill: rgb(240 217 164 / 14%);
-	filter: blur(1px);
-}
-.domain-home--yaoguang .yg-home-rail {
-	position: absolute;
-	top: 50%;
-	right: max(var(--domain-home-navigation-space, 0px), clamp(1rem, 2vw, 1.5rem));
-	transform: translateY(-50%);
+.domain-home--yaoguang .domain-home-description {
+	margin-left: auto;
 }
 .domain-home--yaoguang .yg-home-news {
-	max-height: min(22rem, 42vh);
+	width: min(26rem, 46%);
+	max-height: min(19rem, 34vh);
+	min-height: 0;
 }
 @media (max-width: 900px) {
 	.domain-home-main.has-focus {

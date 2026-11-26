@@ -229,6 +229,22 @@ watch(
 		if (at && !ymclStore.isPersonal) sessionLoginModal.value?.show()
 	},
 )
+const APP_WINDOW_TITLE = 'YMCL (YuDream Launcher)'
+/** 瑶光天工 domains carry the server's name next to the launcher name. */
+const yaoguangServerName = computed(() =>
+	ymclStore.isYaoguangDomain
+		? ymclStore.manifest?.domain?.name || ymclStore.activeDomain?.display_name || ''
+		: '',
+)
+watch(
+	yaoguangServerName,
+	(name) => {
+		getCurrentWindow()
+			.setTitle(name ? `${APP_WINDOW_TITLE} · ${name}` : APP_WINDOW_TITLE)
+			.catch(() => {})
+	},
+	{ immediate: true },
+)
 async function onSessionLoginSignedIn() {
 	ymclStore.loginPromptAt = 0
 	await ymclStore.refreshManifest().catch(() => {})
@@ -3065,7 +3081,10 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		<div data-tauri-drag-region class="app-grid-statusbar bg-bg-raised h-[--top-bar-height] flex">
 			<div data-tauri-drag-region class="flex min-w-0 flex-1 overflow-hidden p-3">
 				<div data-tauri-drag-region class="flex shrink-0 items-center gap-2">
-					<AxolotlLogo class="h-full w-auto shrink-0 pointer-events-none" />
+					<AxolotlLogo
+						class="h-full w-auto shrink-0 pointer-events-none"
+						:subtitle="yaoguangServerName || undefined"
+					/>
 					<span
 						v-if="isBetaBuild"
 						class="inline-flex shrink-0 rounded-full bg-blue-100 px-2 py-0.5 text-xs font-semibold leading-none text-blue-700"
