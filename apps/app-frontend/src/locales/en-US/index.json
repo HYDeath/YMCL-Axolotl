@@ -18251,6 +18251,18 @@
 	"app.ymcl.landing.unavailable-server": {
 		"message": "Unavailable server: {id}"
 	},
+	"app.ymcl.yaoguang.dock.speed": {
+		"message": "{speed}/s"
+	},
+	"app.ymcl.yaoguang.dock.eta-seconds": {
+		"message": "{count}s left"
+	},
+	"app.ymcl.yaoguang.dock.eta-minutes": {
+		"message": "{count} min left"
+	},
+	"app.ymcl.yaoguang.dock.eta-hours": {
+		"message": "{count} h left"
+	},
 	"app.ymcl.design.description": {
 		"message": "Configure home backgrounds, highlights, music and cards for every member. Publishing makes the changes visible to everyone."
 	},

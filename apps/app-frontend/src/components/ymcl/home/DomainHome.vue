@@ -252,8 +252,11 @@ function onFocusOut(event: FocusEvent) {
 	padding: clamp(1.5rem, 4vw, 3rem);
 	padding-block: clamp(1rem, 3vh, 2rem);
 	padding-inline-end: max(var(--domain-home-navigation-space, 0px), clamp(1.5rem, 4vw, 3rem));
+	--yg-jade: #2d6663;
+	--yg-gold: #e8c77d;
+	--yg-ink: #0b1517;
 	isolation: isolate;
-	background: #111d22;
+	background: var(--yg-ink);
 	color: #fff;
 }
 .domain-home-preview {
@@ -272,12 +275,9 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-scenery {
 	background:
-		radial-gradient(
-			ellipse at 75% 20%,
-			color-mix(in srgb, var(--color-brand) 24%, #263d48),
-			transparent 65%
-		),
-		linear-gradient(155deg, #24363e, #10191d 80%);
+		radial-gradient(ellipse at 78% 18%, rgb(232 199 125 / 16%), transparent 55%),
+		radial-gradient(ellipse at 20% 85%, color-mix(in srgb, var(--yg-jade) 55%, transparent), transparent 60%),
+		linear-gradient(160deg, #1d3a3a, var(--yg-ink) 78%);
 }
 .domain-home-background {
 	object-fit: cover;
@@ -293,8 +293,9 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-shade {
 	background:
-		linear-gradient(0deg, rgb(5 11 14 / 85%), transparent 65%),
-		linear-gradient(90deg, rgb(5 11 14 / 40%), transparent 80%),
+		linear-gradient(0deg, rgb(6 14 15 / 88%), transparent 62%),
+		linear-gradient(90deg, rgb(6 14 15 / 55%), transparent 70%),
+		radial-gradient(ellipse at 50% 120%, rgb(45 102 99 / 35%), transparent 60%),
 		rgb(0 0 0 / var(--domain-home-overlay));
 }
 .domain-home-header {
@@ -337,21 +338,36 @@ function onFocusOut(event: FocusEvent) {
 	grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
 }
 .domain-home-eyebrow {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.6rem;
 	margin: 0 0 1rem;
-	font-size: 0.875rem;
-	font-weight: 500;
-	color: rgb(255 255 255 / 75%);
+	font-size: 0.8125rem;
+	font-weight: 600;
+	letter-spacing: 0.32em;
+	color: var(--yg-gold, #e8c77d);
+}
+.domain-home-eyebrow::before {
+	content: '';
+	width: 2rem;
+	height: 1px;
+	background: linear-gradient(90deg, transparent, var(--yg-gold, #e8c77d));
 }
 .domain-home-intro h1 {
 	margin: 0;
 	max-width: 14em;
+	font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
 	font-size: clamp(2.5rem, 5vw, 4.5rem);
-	font-weight: 700;
-	letter-spacing: -0.04em;
+	font-weight: 900;
+	letter-spacing: 0.08em;
 	line-height: 1.15;
 	text-wrap: balance;
 	overflow-wrap: anywhere;
-	text-shadow: 0 2px 24px rgb(0 0 0 / 20%);
+	background: linear-gradient(180deg, #fffaf0 30%, #f0d9a4 100%);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+	filter: drop-shadow(0 2px 18px rgb(0 0 0 / 35%));
 }
 .domain-home-description {
 	max-width: 32em;
@@ -374,14 +390,16 @@ function onFocusOut(event: FocusEvent) {
 	flex-shrink: 0;
 	place-items: center;
 	padding: 0;
-	border: 1px solid rgb(255 255 255 / 16%);
+	border: 1px solid rgb(232 199 125 / 28%);
 	border-radius: 50%;
-	background: rgb(0 0 0 / 16%);
+	background: rgb(16 38 38 / 55%);
 	color: #fff;
 	cursor: pointer;
+	backdrop-filter: blur(10px);
 }
 .domain-home-circle:hover {
-	background: rgb(255 255 255 / 18%);
+	border-color: rgb(232 199 125 / 60%);
+	background: rgb(45 102 99 / 70%);
 }
 .domain-home-circle svg {
 	width: 0.875rem;
@@ -414,11 +432,12 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-dots [aria-current='true'] span {
 	width: 1.5rem;
-	background: #fff;
+	background: var(--yg-gold, #e8c77d);
+	box-shadow: 0 0 8px rgb(232 199 125 / 60%);
 }
 .domain-home-footer {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(22rem, 28rem);
+	grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem);
 	align-items: end;
 	gap: 1.5rem;
 }

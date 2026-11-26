@@ -8,7 +8,7 @@ import {
 	TerminalSquareIcon,
 	TriangleAlertIcon,
 } from '@modrinth/assets'
-import { ButtonStyled, defineMessages, ProgressBar, useFormatBytes, useVIntl } from '@modrinth/ui'
+import { ButtonStyled, defineMessages, useFormatBytes, useVIntl } from '@modrinth/ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -38,6 +38,7 @@ import { useYmclStore } from '@/store/ymcl'
 import { domainHomeTransferProgress } from './domain-home-transfer'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
+import YaoguangLaunchDock from './YaoguangLaunchDock.vue'
 
 const props = defineProps<{ featuredServerId: string; preview?: boolean }>()
 const store = useYmclStore()
@@ -253,9 +254,6 @@ const transfer = computed(() =>
 	),
 )
 const waiting = computed(() => transfer.value.job?.status === 'waiting_for_user')
-const percentage = computed(() =>
-	transfer.value.fraction === null ? null : Math.round(transfer.value.fraction * 100),
-)
 const action = computed(() => {
 	if (preview.value?.has_pack)
 		return !installed.value ? 'download' : needsUpdate.value ? 'update' : 'launch'
@@ -288,6 +286,16 @@ const progressDetail = computed(() => {
 	if (job.phase === 'verifying' || job.phase === 'finalizing')
 		return formatMessage(messages.verifying)
 	return ''
+})
+const progressBytes = computed(() => {
+	const job = transfer.value.job
+	if (!job || job.status !== 'running') return null
+	const text = installProgressTextSource(job)
+	return text.type === 'bytes' ? { current: text.current, total: text.total } : null
+})
+const dockAction = computed(() => {
+	if (error.value) return 'retry' as const
+	return action.value === 'create' ? ('launch' as const) : action.value
 })
 const versionText = computed(() => {
 	const current = outcome.value?.version || installed.value?.version
@@ -611,56 +619,64 @@ onUnmounted(() => {
 				</div>
 			</fieldset>
 
-			<div
+			<YaoguangLaunchDock
 				v-if="busy"
-				class="mt-4 rounded-2xl border border-white/15 bg-black/30 p-5 backdrop-blur-xl"
+				class="ml-auto mt-4"
+				:label="formatMessage(messages[dockAction])"
+				:action="dockAction"
+				busy
+				:phase="formatMessage(statusTitle)"
+				:detail="(!waiting && progressDetail) || (operation ? versionText : '') || null"
+				:fraction="working && !launching ? transfer.fraction : null"
+				:bytes-current="progressBytes?.current ?? null"
+				:bytes-total="progressBytes?.total ?? null"
+				:waiting="waiting"
+				disabled
 			>
-				<div class="flex items-center justify-between gap-4" role="status" aria-live="polite">
-					<h2 class="m-0 flex min-w-0 items-center gap-2 text-lg font-semibold">
-						<TriangleAlertIcon v-if="waiting" class="size-5 shrink-0 text-orange" />
-						<SpinnerIcon
-							v-else
-							class="size-5 shrink-0 animate-spin text-white/60 motion-reduce:animate-none"
-						/>
-						{{ formatMessage(statusTitle) }}
-					</h2>
-					<span
-						v-if="working && percentage !== null && !waiting && !launching"
-						class="shrink-0 text-lg font-medium tabular-nums"
-						>{{ percentage }}%</span
-					>
-				</div>
-				<p v-if="versionText && operation" class="mb-0 mt-2 text-xs text-white/60">
-					{{ versionText }}
-				</p>
-				<ProgressBar
-					v-if="!waiting"
-					class="mt-4"
-					:progress="working ? (transfer.fraction ?? 0) : 0"
-					:waiting="!working || transfer.fraction === null"
-					:gradient-border="false"
-					full-width
-				/>
-				<div
-					v-if="progressDetail || operation"
-					class="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-white/60"
-				>
-					<span v-if="progressDetail && !waiting">{{ progressDetail }}</span>
+				<template #icon>
+					<SpinnerIcon v-if="!waiting" class="animate-spin motion-reduce:animate-none" />
+					<TriangleAlertIcon v-else />
+				</template>
+				<template v-if="operation" #secondary>
 					<RouterLink
-						v-if="operation"
 						:to="
 							operation.jobId
 								? { path: '/downloads', query: { job: operation.jobId } }
 								: '/downloads'
 						"
-						class="ml-auto cursor-pointer text-white/80 hover:text-white hover:underline"
-					>
-						{{ formatMessage(messages.downloads) }} →
-					</RouterLink>
-				</div>
-			</div>
+						:aria-label="formatMessage(messages.downloads)"
+						:title="formatMessage(messages.downloads)"
+						><DownloadIcon class="size-5"
+					/></RouterLink>
+				</template>
+			</YaoguangLaunchDock>
 			<template v-else>
-				<div class="mt-5 flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
+				<YaoguangLaunchDock
+					v-if="!(launched && instanceId) && !(action === 'create' && !error && preview?.available)"
+					class="ml-auto mt-5"
+					:label="formatMessage(error ? messages.retry : messages[action])"
+					:action="dockAction"
+					:caption="error ? null : versionText || formatMessage(statusTitle)"
+					:disabled="(!error && (!preview || !preview.available)) || props.preview"
+					@activate="execute"
+				>
+					<template #icon>
+						<RefreshCwIcon v-if="error || action === 'update'" /><DownloadIcon
+							v-else-if="action === 'download'"
+						/><PlayIcon v-else />
+					</template>
+					<template v-if="instanceId && !props.preview" #secondary>
+						<button
+							type="button"
+							:aria-label="formatMessage(messages.localFiles)"
+							:title="formatMessage(messages.localFiles)"
+							@click="openLocalFiles"
+						>
+							<FolderOpenIcon class="size-5" />
+						</button>
+					</template>
+				</YaoguangLaunchDock>
+				<div v-else class="mt-5 flex flex-wrap items-center justify-between gap-x-5 gap-y-3">
 					<div class="min-w-0 flex-1" role="status" aria-live="polite">
 						<h2
 							class="m-0 flex items-center gap-2 text-lg font-semibold"
@@ -691,18 +707,6 @@ onUnmounted(() => {
 						color="brand"
 					>
 						<RouterLink to="/create">{{ formatMessage(messages.create) }}</RouterLink>
-					</ButtonStyled>
-					<ButtonStyled v-else size="large" color="brand">
-						<button
-							type="button"
-							:disabled="(!error && (!preview || !preview.available)) || props.preview"
-							@click="execute"
-						>
-							<RefreshCwIcon v-if="error || action === 'update'" /><DownloadIcon
-								v-else-if="action === 'download'"
-							/><PlayIcon v-else />
-							{{ formatMessage(error ? messages.retry : messages[action]) }}
-						</button>
 					</ButtonStyled>
 				</div>
 				<p

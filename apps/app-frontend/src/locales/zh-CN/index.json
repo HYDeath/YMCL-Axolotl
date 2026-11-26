@@ -18253,6 +18253,18 @@
 	"app.ymcl.landing.unavailable-server": {
 		"message": "服务器暂不可用：{id}"
 	},
+	"app.ymcl.yaoguang.dock.speed": {
+		"message": "{speed}/秒"
+	},
+	"app.ymcl.yaoguang.dock.eta-seconds": {
+		"message": "剩余 {count} 秒"
+	},
+	"app.ymcl.yaoguang.dock.eta-minutes": {
+		"message": "剩余 {count} 分钟"
+	},
+	"app.ymcl.yaoguang.dock.eta-hours": {
+		"message": "剩余 {count} 小时"
+	},
 	"app.ymcl.design.description": {
 		"message": "为域内所有成员配置首页背景、焦点、音乐和卡片。发布后对全体成员生效。"
 	},
