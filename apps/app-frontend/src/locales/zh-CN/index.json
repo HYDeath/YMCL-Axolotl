@@ -18274,6 +18274,30 @@
 	"app.ymcl.yaoguang.dock.eta-hours": {
 		"message": "剩余 {count} 小时"
 	},
+	"app.ymcl.yaoguang.servers.label": {
+		"message": "选择大区"
+	},
+	"app.ymcl.yaoguang.servers.players": {
+		"message": "{count} 人在线"
+	},
+	"app.ymcl.yaoguang.servers.offline": {
+		"message": "离线"
+	},
+	"app.ymcl.yaoguang.servers.update": {
+		"message": "可更新"
+	},
+	"app.ymcl.yaoguang.servers.installed": {
+		"message": "已安装"
+	},
+	"app.ymcl.yaoguang.servers.no-pack": {
+		"message": "无整合包"
+	},
+	"app.ymcl.yaoguang.servers.pack": {
+		"message": "整合包 {version}"
+	},
+	"app.ymcl.yaoguang.rail.label": {
+		"message": "快捷入口"
+	},
 	"app.ymcl.design.description": {
 		"message": "为域内所有成员配置首页背景、焦点、音乐和卡片。发布后对全体成员生效。"
 	},

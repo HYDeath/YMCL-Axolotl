@@ -18272,6 +18272,30 @@
 	"app.ymcl.yaoguang.dock.eta-hours": {
 		"message": "{count} h left"
 	},
+	"app.ymcl.yaoguang.servers.label": {
+		"message": "Choose a server"
+	},
+	"app.ymcl.yaoguang.servers.players": {
+		"message": "{count} online"
+	},
+	"app.ymcl.yaoguang.servers.offline": {
+		"message": "Offline"
+	},
+	"app.ymcl.yaoguang.servers.update": {
+		"message": "Update"
+	},
+	"app.ymcl.yaoguang.servers.installed": {
+		"message": "Installed"
+	},
+	"app.ymcl.yaoguang.servers.no-pack": {
+		"message": "No pack"
+	},
+	"app.ymcl.yaoguang.servers.pack": {
+		"message": "Pack {version}"
+	},
+	"app.ymcl.yaoguang.rail.label": {
+		"message": "Shortcuts"
+	},
 	"app.ymcl.design.description": {
 		"message": "Configure home backgrounds, highlights, music and cards for every member. Publishing makes the changes visible to everyone."
 	},

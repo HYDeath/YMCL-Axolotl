@@ -39,6 +39,7 @@ import { domainHomeTransferProgress } from './domain-home-transfer'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
 import YaoguangLaunchDock from './YaoguangLaunchDock.vue'
+import YaoguangServerTabs from './YaoguangServerTabs.vue'
 
 const props = defineProps<{ featuredServerId: string; preview?: boolean }>()
 const store = useYmclStore()
@@ -591,7 +592,15 @@ onUnmounted(() => {
 <template>
 	<section class="min-w-0 text-white" :aria-label="formatMessage(messages.title)">
 		<template v-if="server">
+			<YaoguangServerTabs
+				v-if="yaoguang"
+				:servers="servers"
+				:selected-id="server.serverId"
+				:disabled="working || props.preview"
+				@select="chosenServerId = $event"
+			/>
 			<DomainHomeServerPicker
+				v-else
 				:servers="servers"
 				:selected-id="server.serverId"
 				:disabled="working || props.preview"

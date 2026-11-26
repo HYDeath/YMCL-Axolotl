@@ -24,6 +24,7 @@ import DomainHomeFocus from './DomainHomeFocus.vue'
 import DomainHomeLaunch from './DomainHomeLaunch.vue'
 import DomainHomeMusic from './DomainHomeMusic.vue'
 import DomainHomeProfile from './DomainHomeProfile.vue'
+import YaoguangQuickRail from './YaoguangQuickRail.vue'
 import { releaseDomainHomeVideo, useDomainHomeCarousel } from './use-domain-home-carousel'
 
 const props = withDefaults(
@@ -151,6 +152,26 @@ function onFocusOut(event: FocusEvent) {
 					@error="onVideoError"
 				/>
 			</Transition>
+			<svg
+				v-if="yaoguang && !slides.length"
+				class="yg-mountains"
+				viewBox="0 0 1600 600"
+				preserveAspectRatio="xMidYMax slice"
+			>
+				<path
+					class="yg-mountains-far"
+					d="M0 420 C120 380 180 300 260 310 C340 320 380 250 470 230 C560 210 600 300 690 290 C780 280 820 200 920 180 C1020 160 1080 260 1170 270 C1260 280 1320 220 1410 230 C1500 240 1560 300 1600 310 L1600 600 L0 600 Z"
+				/>
+				<path
+					class="yg-mountains-mid"
+					d="M0 480 C90 460 150 400 230 410 C320 420 360 360 450 350 C540 340 590 420 680 430 C770 440 830 360 930 340 C1030 320 1090 400 1190 410 C1290 420 1350 370 1440 380 C1520 390 1570 430 1600 440 L1600 600 L0 600 Z"
+				/>
+				<path
+					class="yg-mountains-near"
+					d="M0 540 C110 520 200 470 300 490 C400 510 470 460 570 470 C670 480 740 530 850 520 C960 510 1030 470 1140 480 C1250 490 1330 530 1430 520 C1510 512 1570 500 1600 505 L1600 600 L0 600 Z"
+				/>
+				<circle class="yg-moon" cx="1240" cy="150" r="54" />
+			</svg>
 		</div>
 		<div class="domain-home-shade" aria-hidden="true" />
 		<header class="domain-home-header shrink-0">
@@ -163,11 +184,15 @@ function onFocusOut(event: FocusEvent) {
 					><span>{{ formatMessage(messages.home) }}</span>
 				</div>
 			</div>
+			<div v-if="yaoguang" class="ml-auto flex min-w-0 items-center gap-3">
+				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
+				<DomainHomeProfile v-if="!preview" />
+			</div>
 		</header>
 
 		<div
 			class="domain-home-main grid min-w-0 flex-1 items-stretch gap-8 py-[clamp(0.5rem,2vh,2rem)]"
-			:class="{ 'has-focus': focusSources.length > 0 }"
+			:class="{ 'has-focus': focusSources.length > 0 && !yaoguang }"
 		>
 			<div
 				class="domain-home-intro min-w-0 self-start pt-[clamp(1rem,15vh,10rem)] max-[900px]:pt-0"
@@ -186,7 +211,7 @@ function onFocusOut(event: FocusEvent) {
 					</div>
 				</Transition>
 			</div>
-			<div v-if="focusSources.length" class="relative min-h-0 min-w-0">
+			<div v-if="focusSources.length && !yaoguang" class="relative min-h-0 min-w-0">
 				<DomainHomeFocus
 					class="min-h-0 max-h-full min-[901px]:absolute min-[901px]:inset-x-0 min-[901px]:top-1/2 min-[901px]:-translate-y-1/2"
 					:sources="focusSources"
@@ -245,8 +270,17 @@ function onFocusOut(event: FocusEvent) {
 			</button>
 		</nav>
 
+		<YaoguangQuickRail v-if="yaoguang && !preview" class="yg-home-rail" />
 		<footer class="domain-home-footer mt-auto shrink-0">
-			<div class="domain-home-ambience flex min-w-0 flex-col items-start gap-3">
+			<div v-if="yaoguang" class="flex min-w-0 items-end">
+				<DomainHomeFocus
+					v-if="focusSources.length"
+					class="yg-home-news w-full max-w-[26rem]"
+					:sources="focusSources"
+					:preview="preview"
+				/>
+			</div>
+			<div v-else class="domain-home-ambience flex min-w-0 flex-col items-start gap-3">
 				<DomainHomeProfile v-if="!preview" />
 				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
 			</div>
@@ -533,6 +567,34 @@ function onFocusOut(event: FocusEvent) {
 .domain-home--yaoguang :deep(.focus-tab[aria-pressed='true']) {
 	border-color: rgb(232 199 125 / 55%);
 	color: var(--yg-gold);
+}
+.domain-home--yaoguang .yg-mountains {
+	position: absolute;
+	inset: auto 0 0;
+	width: 100%;
+	height: 75%;
+}
+.yg-mountains-far {
+	fill: rgb(45 102 99 / 22%);
+}
+.yg-mountains-mid {
+	fill: rgb(29 58 58 / 55%);
+}
+.yg-mountains-near {
+	fill: rgb(11 21 23 / 85%);
+}
+.yg-moon {
+	fill: rgb(240 217 164 / 14%);
+	filter: blur(1px);
+}
+.domain-home--yaoguang .yg-home-rail {
+	position: absolute;
+	top: 50%;
+	right: max(var(--domain-home-navigation-space, 0px), clamp(1rem, 2vw, 1.5rem));
+	transform: translateY(-50%);
+}
+.domain-home--yaoguang .yg-home-news {
+	max-height: min(22rem, 42vh);
 }
 @media (max-width: 900px) {
 	.domain-home-main.has-focus {
