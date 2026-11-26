@@ -69,6 +69,9 @@ const renderers: Record<string, ReturnType<typeof defineAsyncComponent>> = {
 		() => import('@/components/ymcl/renderers/PackCatalogRenderer.vue'),
 	),
 	stats: defineAsyncComponent(() => import('@/components/ymcl/renderers/StatsRenderer.vue')),
+	changelog: defineAsyncComponent(
+		() => import('@/components/ymcl/renderers/ChangelogRenderer.vue'),
+	),
 }
 
 const BundleFrame = defineAsyncComponent(() => import('@/components/ymcl/bundle/BundleFrame.vue'))

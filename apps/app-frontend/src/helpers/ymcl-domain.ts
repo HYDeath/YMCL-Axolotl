@@ -9,6 +9,7 @@ import {
 	ChartIcon,
 	CompassIcon,
 	GridIcon,
+	HistoryIcon,
 	ListIcon,
 	ServerIcon,
 } from '@modrinth/assets'
@@ -24,6 +25,7 @@ export const DOMAIN_RENDERER_ICONS: Record<string, Component> = {
 	'rich-text': BookTextIcon,
 	'pack-catalog': BoxIcon,
 	stats: ChartIcon,
+	changelog: HistoryIcon,
 }
 
 /** Well-known dataSource code → rail icon when the page has no nav icon. */

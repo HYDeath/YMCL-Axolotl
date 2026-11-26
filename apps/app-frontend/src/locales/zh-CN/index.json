@@ -9880,6 +9880,15 @@
 	"app.ymcl.renderer.season": {
 		"message": "周目"
 	},
+	"app.ymcl.renderer.changelog-empty": {
+		"message": "暂无更新日志"
+	},
+	"app.ymcl.renderer.changelog-pinned": {
+		"message": "置顶"
+	},
+	"app.ymcl.renderer.changelog-open": {
+		"message": "查看完整更新日志：{title}"
+	},
 	"create.add-minecraft-folder": {
 		"message": "添加 .minecraft 文件夹"
 	},

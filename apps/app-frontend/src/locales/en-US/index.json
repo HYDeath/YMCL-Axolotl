@@ -9863,6 +9863,15 @@
 	"app.ymcl.renderer.season": {
 		"message": "Season"
 	},
+	"app.ymcl.renderer.changelog-empty": {
+		"message": "No changelogs yet"
+	},
+	"app.ymcl.renderer.changelog-pinned": {
+		"message": "Pinned"
+	},
+	"app.ymcl.renderer.changelog-open": {
+		"message": "View full changelog: {title}"
+	},
 	"create.add-minecraft-folder": {
 		"message": "Add .minecraft folder"
 	},

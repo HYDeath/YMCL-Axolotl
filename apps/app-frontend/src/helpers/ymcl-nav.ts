@@ -131,6 +131,8 @@ export function normalizeRendererId(raw: string | null | undefined): string | nu
 		'stat': 'stats',
 		'stats': 'stats',
 		'statistics': 'stats',
+		'changelog': 'changelog',
+		'changelogs': 'changelog',
 	}
 	return aliases[key] ?? key
 }
