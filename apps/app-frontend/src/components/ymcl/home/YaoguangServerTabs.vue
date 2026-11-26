@@ -10,7 +10,13 @@ import type { DomainServerRow } from '@/composables/useDomainServers'
  * card with its own modpack, so choosing one decides what the launch dock
  * installs, updates or starts.
  */
-defineProps<{ servers: DomainServerRow[]; selectedId: string; disabled?: boolean }>()
+defineProps<{
+	servers: DomainServerRow[]
+	selectedId: string
+	disabled?: boolean
+	/** Stacked list (used inside the server chip's popover). */
+	vertical?: boolean
+}>()
 const emit = defineEmits<{ select: [serverId: string] }>()
 const { formatMessage } = useVIntl()
 const messages = defineMessages({
@@ -35,7 +41,10 @@ function statusLine(row: DomainServerRow): string {
 </script>
 
 <template>
-	<div class="yg-servers" role="radiogroup" :aria-label="formatMessage(messages.label)">
+	<div
+		class="yg-servers"
+		:class="{ 'yg-servers--vertical': vertical }"
+		role="radiogroup" :aria-label="formatMessage(messages.label)">
 		<button
 			v-for="row in servers"
 			:key="row.serverId"
@@ -85,6 +94,12 @@ function statusLine(row: DomainServerRow): string {
 .yg-servers {
 	@apply flex gap-2 overflow-x-auto pb-1;
 	scrollbar-width: none;
+}
+.yg-servers--vertical {
+	@apply max-h-72 flex-col overflow-y-auto overflow-x-hidden pb-0;
+}
+.yg-servers--vertical .yg-server {
+	@apply min-w-0 max-w-none flex-none;
 }
 .yg-server {
 	@apply flex min-w-[11.5rem] max-w-[15rem] flex-1 cursor-pointer items-center gap-2.5 rounded-xl border border-solid px-3 py-2.5 text-white backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-60;

@@ -18325,6 +18325,9 @@
 	"app.ymcl.yaoguang.news.untitled": {
 		"message": "无标题"
 	},
+	"app.ymcl.yaoguang.chip.switch": {
+		"message": "切换大区"
+	},
 	"app.ymcl.design.description": {
 		"message": "为域内所有成员配置首页背景、焦点、音乐和卡片。发布后对全体成员生效。"
 	},

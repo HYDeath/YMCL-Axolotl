@@ -88,158 +88,125 @@ const etaText = computed(() => {
 
 <template>
 	<div
-		class="yg-dock flex w-full min-w-0 flex-col items-stretch gap-3 sm:w-[min(28rem,100%)]"
+		class="yg-dock flex min-w-0 flex-col items-end gap-1.5"
 		:data-action="action"
 		:data-busy="busy || undefined"
+		:data-waiting="waiting || undefined"
 	>
-		<Transition name="yg-dock-status">
-			<div
-				v-if="busy"
-				class="yg-dock-panel rounded-2xl border border-solid px-4 py-3 backdrop-blur-xl"
-				role="status"
-				aria-live="polite"
-			>
-				<div class="flex items-baseline justify-between gap-4">
-					<span class="flex min-w-0 items-center gap-2 text-sm font-semibold tracking-wide">
-						<span
-							class="yg-dock-pulse size-2 shrink-0 rounded-full"
-							:data-waiting="waiting || undefined"
-							aria-hidden="true"
-						/>
-						<span class="truncate">{{ phase }}</span>
-					</span>
-					<span
-						v-if="percent !== null && !waiting"
-						class="yg-dock-gold text-2xl font-bold leading-none tabular-nums"
-						>{{ percent }}<small class="ml-0.5 text-sm font-semibold opacity-80">%</small></span
-					>
-				</div>
-				<div
-					v-if="detail || speedText || etaText"
-					class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs tabular-nums text-white/60"
-				>
-					<span v-if="detail">{{ detail }}</span>
-					<span v-if="speedText">{{ speedText }}</span>
-					<span v-if="etaText">{{ etaText }}</span>
-				</div>
-			</div>
-		</Transition>
-
-		<div class="flex items-stretch justify-end gap-2.5">
-			<div class="yg-dock-secondary flex items-stretch gap-2.5"><slot name="secondary" /></div>
+		<div class="flex items-center gap-2.5">
+			<div class="yg-dock-secondary flex items-center gap-2.5"><slot name="secondary" /></div>
 			<button
 				type="button"
-				class="yg-dock-main relative flex min-h-[3.75rem] min-w-[15rem] flex-1 cursor-pointer flex-col items-center justify-center gap-0.5 overflow-hidden rounded-2xl border border-solid px-8 py-3 transition active:translate-y-px disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-white"
+				class="yg-dock-main relative flex h-[3.25rem] min-w-[14rem] cursor-pointer items-center justify-center overflow-hidden rounded-full border border-solid px-7 transition active:translate-y-px disabled:cursor-not-allowed focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[3px] focus-visible:outline-white"
 				:disabled="disabled"
 				:aria-busy="busy || undefined"
 				@click="emit('activate')"
 			>
-				<span class="flex items-center gap-2 text-xl font-extrabold tracking-[0.18em] [&_svg]:size-5">
-					<slot name="icon" />{{ label }}
-				</span>
-				<span v-if="caption && !busy" class="text-xs font-semibold tracking-wide opacity-70">{{
-					caption
-				}}</span>
 				<span
 					v-if="busy && !waiting"
-					class="absolute inset-x-0 bottom-0 h-1 bg-black/20"
+					class="yg-dock-fill absolute inset-0 origin-left"
+					:data-indeterminate="percent === null || undefined"
+					:style="percent === null ? undefined : { transform: `scaleX(${percent / 100})` }"
 					aria-hidden="true"
+				/>
+				<span
+					class="relative flex items-center gap-2 text-lg font-bold tracking-[0.12em] [&_svg]:size-5"
+					:role="busy ? 'status' : undefined"
+					:aria-live="busy ? 'polite' : undefined"
 				>
-					<span
-						class="yg-dock-fill absolute inset-0 origin-left"
-						:data-indeterminate="percent === null || undefined"
-						:style="percent === null ? undefined : { transform: `scaleX(${percent / 100})` }"
-					/>
+					<slot name="icon" /><template v-if="busy">{{ phase || label }}</template
+					><template v-else>{{ label }}</template>
+					<span v-if="busy && percent !== null && !waiting" class="tabular-nums tracking-normal"
+						>{{ percent }}%</span
+					>
 				</span>
 			</button>
 		</div>
+		<p
+			v-if="busy ? detail || speedText || etaText : caption"
+			class="yg-dock-caption m-0 flex max-w-full flex-wrap justify-end gap-x-3 truncate pr-4 text-xs tabular-nums"
+		>
+			<template v-if="busy">
+				<span v-if="detail">{{ detail }}</span>
+				<span v-if="speedText">{{ speedText }}</span>
+				<span v-if="etaText">{{ etaText }}</span>
+			</template>
+			<span v-else>{{ caption }}</span>
+		</p>
 	</div>
 </template>
 
 <style scoped>
 .yg-dock {
-	--yg-jade: #2d6663;
-	--yg-jade-hi: #3f8a84;
-	--yg-gold: #e8c77d;
-	--yg-gold-deep: #c49a4a;
+	--yg-tone-from: #f6dc9c;
+	--yg-tone-to: #c99a45;
+	--yg-tone-ink: #2a2112;
+	--yg-tone-glow: rgb(201 154 69 / 40%);
 }
-.yg-dock-panel {
-	border-color: rgb(232 199 125 / 22%);
-	background: linear-gradient(180deg, rgb(16 32 34 / 78%), rgb(8 18 20 / 72%));
-	box-shadow: 0 12px 32px rgb(0 0 0 / 35%);
+.yg-dock[data-action='update'] {
+	--yg-tone-from: #4fa597;
+	--yg-tone-to: #2d6663;
+	--yg-tone-ink: #f2fbf9;
+	--yg-tone-glow: rgb(45 102 99 / 50%);
 }
-.yg-dock-gold {
-	color: var(--yg-gold);
+.yg-dock[data-action='download'] {
+	--yg-tone-from: #7d86f2;
+	--yg-tone-to: #4b4fbf;
+	--yg-tone-ink: #f5f6ff;
+	--yg-tone-glow: rgb(91 99 220 / 45%);
 }
-.yg-dock-pulse {
-	background: var(--yg-gold);
-	animation: yg-pulse 1.6s ease-out infinite;
-}
-.yg-dock-pulse[data-waiting] {
-	background: #f0a04b;
-}
-.yg-dock-secondary :deep(> *) {
-	@apply grid w-[3.75rem] place-items-center rounded-2xl border border-solid border-white/15 text-white/80 backdrop-blur-md transition-colors hover:bg-white/10 hover:text-white;
-	background-color: rgb(8 18 20 / 72%);
+.yg-dock[data-action='retry'] {
+	--yg-tone-from: #f2ad63;
+	--yg-tone-to: #d0752e;
+	--yg-tone-ink: #2b1606;
+	--yg-tone-glow: rgb(208 117 46 / 40%);
 }
 .yg-dock-main {
-	border-color: rgb(255 236 190 / 55%);
-	background:
-		radial-gradient(120% 140% at 50% -20%, rgb(255 246 214 / 55%), transparent 55%),
-		linear-gradient(180deg, #f2d48e, var(--yg-gold-deep));
-	color: #2a2112;
+	border-color: rgb(255 255 255 / 35%);
+	background: linear-gradient(180deg, var(--yg-tone-from), var(--yg-tone-to));
+	color: var(--yg-tone-ink);
 	box-shadow:
-		0 10px 28px rgb(196 154 74 / 35%),
-		inset 0 1px 0 rgb(255 255 255 / 55%);
+		0 10px 28px var(--yg-tone-glow),
+		inset 0 1px 0 rgb(255 255 255 / 45%);
 }
 .yg-dock-main:hover:not(:disabled) {
-	filter: brightness(1.05);
+	filter: brightness(1.06);
 }
 .yg-dock-main:disabled {
-	filter: saturate(0.4) brightness(0.8);
+	filter: saturate(0.45) brightness(0.8);
 }
 .yg-dock[data-busy] .yg-dock-main {
 	cursor: progress;
+	filter: none;
+	border-color: rgb(232 199 125 / 35%);
+	background: rgb(12 14 36 / 80%);
+	color: #fff;
+	box-shadow: 0 10px 28px rgb(0 0 0 / 35%);
+	backdrop-filter: blur(12px);
 }
-.yg-dock[data-action='update'] .yg-dock-main,
-.yg-dock[data-action='download'] .yg-dock-main {
-	border-color: rgb(160 220 212 / 45%);
-	background:
-		radial-gradient(120% 140% at 50% -20%, rgb(200 245 238 / 35%), transparent 55%),
-		linear-gradient(180deg, var(--yg-jade-hi), var(--yg-jade));
-	color: #f4fbfa;
-	box-shadow:
-		0 10px 28px rgb(45 102 99 / 45%),
-		inset 0 1px 0 rgb(255 255 255 / 25%);
+.yg-dock[data-waiting] .yg-dock-main {
+	border-color: rgb(240 160 75 / 60%);
 }
 .yg-dock-fill {
-	background: linear-gradient(90deg, #fff3cf, #fff);
-	box-shadow: 0 0 12px rgb(255 243 207 / 80%);
+	background: linear-gradient(90deg, var(--yg-tone-to), var(--yg-tone-from));
+	opacity: 0.85;
 	transition: transform 400ms ease;
 }
 .yg-dock-fill[data-indeterminate] {
 	width: 35%;
 	animation: yg-indeterminate 1.4s ease-in-out infinite;
 }
-.yg-dock-status-enter-active,
-.yg-dock-status-leave-active {
-	transition:
-		opacity 200ms ease,
-		transform 200ms ease;
+.yg-dock-caption {
+	color: rgb(255 255 255 / 70%);
+	text-shadow: 0 1px 6px rgb(0 0 0 / 60%);
 }
-.yg-dock-status-enter-from,
-.yg-dock-status-leave-to {
-	opacity: 0;
-	transform: translateY(6px);
+.yg-dock-secondary :deep(> *) {
+	@apply grid size-[3.25rem] place-items-center rounded-full border border-solid border-white/20 text-white/85 backdrop-blur-md transition-colors hover:text-white;
+	background-color: rgb(12 14 36 / 65%);
 }
-@keyframes yg-pulse {
-	0% {
-		box-shadow: 0 0 0 0 rgb(232 199 125 / 60%);
-	}
-	70%,
-	100% {
-		box-shadow: 0 0 0 0.45rem rgb(232 199 125 / 0%);
-	}
+.yg-dock-secondary :deep(> *:hover) {
+	border-color: rgb(232 199 125 / 55%);
+	color: #e8c77d;
 }
 @keyframes yg-indeterminate {
 	0% {
@@ -250,7 +217,6 @@ const etaText = computed(() => {
 	}
 }
 @media (prefers-reduced-motion: reduce) {
-	.yg-dock-pulse,
 	.yg-dock-fill[data-indeterminate] {
 		animation: none;
 	}

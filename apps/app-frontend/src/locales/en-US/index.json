@@ -18323,6 +18323,9 @@
 	"app.ymcl.yaoguang.news.untitled": {
 		"message": "Untitled"
 	},
+	"app.ymcl.yaoguang.chip.switch": {
+		"message": "Switch server"
+	},
 	"app.ymcl.design.description": {
 		"message": "Configure home backgrounds, highlights, music and cards for every member. Publishing makes the changes visible to everyone."
 	},

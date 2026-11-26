@@ -191,7 +191,7 @@ function onFocusOut(event: FocusEvent) {
 					><template #fallback
 						><img :src="yaoguangLogo" :alt="domainName" class="yg-hero-logo" /></template
 				></DomainImg>
-				<p class="domain-home-eyebrow">
+				<p v-if="!yaoguang" class="domain-home-eyebrow">
 					{{
 						playerName
 							? formatMessage(messages.welcomePlayer, { name: playerName })
@@ -271,8 +271,7 @@ function onFocusOut(event: FocusEvent) {
 		</nav>
 
 		<footer class="domain-home-footer mt-auto shrink-0">
-			<div v-if="yaoguang" aria-hidden="true" />
-			<div v-else class="domain-home-ambience flex min-w-0 flex-col items-start gap-3">
+			<div v-if="!yaoguang" class="domain-home-ambience flex min-w-0 flex-col items-start gap-3">
 				<DomainHomeProfile v-if="!preview" />
 				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
 			</div>
@@ -554,7 +553,7 @@ function onFocusOut(event: FocusEvent) {
 	box-shadow: 0 0 8px rgb(232 199 125 / 60%);
 }
 .domain-home--yaoguang .domain-home-footer {
-	grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem);
+	grid-template-columns: minmax(0, 1fr);
 }
 .domain-home--yaoguang :deep(.focus-tab[aria-pressed='true']) {
 	border-color: rgb(232 199 125 / 55%);
@@ -567,14 +566,13 @@ function onFocusOut(event: FocusEvent) {
 	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: auto minmax(0, 1fr);
 	justify-items: end;
-	align-content: start;
-	gap: 1.25rem;
+	gap: 1rem;
 	min-height: 0;
 }
 .yg-hero-logo {
 	display: block;
 	width: auto;
-	height: clamp(5rem, 15vh, 9rem);
+	height: clamp(6rem, 19vh, 10rem);
 	margin: 0 -0.5rem 0.25rem auto;
 	object-fit: contain;
 	filter: drop-shadow(0 4px 24px rgb(0 0 0 / 45%));
@@ -592,9 +590,17 @@ function onFocusOut(event: FocusEvent) {
 	margin-left: auto;
 }
 .domain-home--yaoguang .yg-home-news {
-	width: min(26rem, 46%);
-	max-height: min(17rem, 32vh);
+	align-self: end;
+	width: min(24rem, 44%);
+	max-height: min(15.5rem, 30vh);
 	min-height: 0;
+}
+.domain-home--yaoguang .domain-home-description {
+	max-width: 26em;
+	margin-top: 0.75rem;
+	font-size: 0.875rem;
+	line-height: 1.7;
+	text-shadow: 0 1px 8px rgb(0 0 0 / 60%);
 }
 @media (max-width: 900px) {
 	.domain-home-main.has-focus {

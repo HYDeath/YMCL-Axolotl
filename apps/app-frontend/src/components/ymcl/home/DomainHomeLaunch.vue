@@ -40,7 +40,7 @@ import { domainHomeTransferProgress } from './domain-home-transfer'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
 import YaoguangLaunchDock from './YaoguangLaunchDock.vue'
-import YaoguangServerTabs from './YaoguangServerTabs.vue'
+import YaoguangServerChip from './YaoguangServerChip.vue'
 
 const props = defineProps<{ featuredServerId: string; preview?: boolean }>()
 const store = useYmclStore()
@@ -596,7 +596,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-	<section class="min-w-0 text-white" :aria-label="formatMessage(messages.title)">
+	<section
+		class="min-w-0 text-white"
+		:class="{ 'yg-launch-bar': yaoguang }"
+		:aria-label="formatMessage(messages.title)"
+	>
 		<template v-if="yaoguang && store.loginRequired">
 			<YaoguangLaunchDock
 				class="ml-auto mt-5"
@@ -610,8 +614,9 @@ onUnmounted(() => {
 			</YaoguangLaunchDock>
 		</template>
 		<template v-else-if="server">
-			<YaoguangServerTabs
+			<YaoguangServerChip
 				v-if="yaoguang"
+				class="yg-launch-chip"
 				:servers="servers"
 				:selected-id="server.serverId"
 				:disabled="working || props.preview"
@@ -909,3 +914,24 @@ onUnmounted(() => {
 		<p v-else class="m-0 text-sm text-white/60">{{ formatMessage(messages.none) }}</p>
 	</section>
 </template>
+
+<style scoped>
+.yg-launch-bar {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: end;
+	column-gap: 1.5rem;
+}
+.yg-launch-bar > * {
+	grid-column: 2;
+	justify-self: end;
+	text-align: right;
+}
+.yg-launch-bar > .yg-launch-chip {
+	grid-column: 1;
+	grid-row: 1 / span 12;
+	justify-self: start;
+	align-self: end;
+	text-align: left;
+}
+</style>
