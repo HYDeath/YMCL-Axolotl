@@ -47,6 +47,8 @@ import { domainHomeTransferProgress } from './domain-home-transfer'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
 import YaoguangLaunchDock from './YaoguangLaunchDock.vue'
+import ExternalProviderIcon from '../ExternalProviderIcon.vue'
+
 import { YAOGUANG_PLAY_STATS } from './yaoguang-home'
 import YaoguangServerChip from './YaoguangServerChip.vue'
 
@@ -276,7 +278,14 @@ watchEffect(() => {
 })
 /** Third-party sign-in shortcuts on the signed-out 瑶光天工 home (QQ, Microsoft, …). */
 const signInProviders = ref<
-	{ key: string; code: string; type?: string; kind: ExternalProviderKind; label: string }[]
+	{
+		key: string
+		code: string
+		type?: string
+		kind: ExternalProviderKind
+		label: string
+		icon: string | null
+	}[]
 >([])
 watch(
 	() => [yaoguang.value && store.loginRequired, store.activeDomainId] as const,
@@ -294,6 +303,7 @@ watch(
 				type,
 				kind: externalProviderKind(provider.code, type),
 				label: externalProviderLabel(provider.code, type, provider.name),
+				icon: provider.icon ?? null,
 			})),
 		)
 	},
@@ -688,18 +698,7 @@ onUnmounted(() => {
 						:title="formatMessage(messages.signInWith, { provider: provider.label })"
 						@click="store.requireLogin(true, { code: provider.code, type: provider.type })"
 					>
-						<svg
-							v-if="provider.kind === 'microsoft'"
-							viewBox="0 0 21 21"
-							class="size-5"
-							aria-hidden="true"
-						>
-							<rect x="1" y="1" width="9" height="9" fill="#f25022" />
-							<rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-							<rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
-							<rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-						</svg>
-						<span v-else class="text-sm font-extrabold">{{ provider.label }}</span>
+						<ExternalProviderIcon :kind="provider.kind" :icon="provider.icon" class="text-xl" />
 					</button>
 				</template>
 			</YaoguangLaunchDock>

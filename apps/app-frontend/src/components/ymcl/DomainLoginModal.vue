@@ -13,6 +13,8 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 
 import { ymcl, ymclErrorMessage, type YmclExternalProvider } from '@/helpers/ymcl'
 import { externalProviderKind, externalProviderLabel } from '@/helpers/ymcl-external'
+
+import ExternalProviderIcon from './ExternalProviderIcon.vue'
 import { useYmclStore } from '@/store/ymcl'
 
 /**
@@ -460,18 +462,7 @@ defineExpose({ show })
 						:disabled="busy"
 						@click="signInWithExternal(button.code, button.type)"
 					>
-						<img v-if="button.icon" :src="button.icon" alt="" class="size-5 object-contain" />
-						<svg
-							v-else-if="button.kind === 'microsoft'"
-							viewBox="0 0 21 21"
-							class="size-4"
-							aria-hidden="true"
-						>
-							<rect x="1" y="1" width="9" height="9" fill="#f25022" />
-							<rect x="11" y="1" width="9" height="9" fill="#7fba00" />
-							<rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
-							<rect x="11" y="11" width="9" height="9" fill="#ffb900" />
-						</svg>
+						<ExternalProviderIcon :kind="button.kind" :icon="button.icon" />
 						{{ formatMessage(messages.externalSignIn, { provider: button.label }) }}
 					</button>
 				</div>
