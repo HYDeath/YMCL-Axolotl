@@ -18326,6 +18326,30 @@
 	"app.ymcl.yaoguang.chip.switch": {
 		"message": "Switch server"
 	},
+	"app.ymcl.yaoguang.stats.play-time": {
+		"message": "Play time"
+	},
+	"app.ymcl.yaoguang.stats.last-played": {
+		"message": "Last played"
+	},
+	"app.ymcl.yaoguang.stats.minutes": {
+		"message": "{count} min"
+	},
+	"app.ymcl.yaoguang.stats.hours": {
+		"message": "{count} h"
+	},
+	"app.ymcl.yaoguang.stats.never": {
+		"message": "Never"
+	},
+	"app.ymcl.yaoguang.stats.none": {
+		"message": "—"
+	},
+	"app.ymcl.yaoguang.dock.sign-in-chip": {
+		"message": "Sign in to choose a server"
+	},
+	"app.ymcl.yaoguang.dock.sign-in-with": {
+		"message": "Sign in with {provider}"
+	},
 	"app.ymcl.design.description": {
 		"message": "Configure home backgrounds, highlights, music and cards for every member. Publishing makes the changes visible to everyone."
 	},

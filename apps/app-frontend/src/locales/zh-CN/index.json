@@ -18328,6 +18328,30 @@
 	"app.ymcl.yaoguang.chip.switch": {
 		"message": "切换大区"
 	},
+	"app.ymcl.yaoguang.stats.play-time": {
+		"message": "游玩时长"
+	},
+	"app.ymcl.yaoguang.stats.last-played": {
+		"message": "上次游玩"
+	},
+	"app.ymcl.yaoguang.stats.minutes": {
+		"message": "{count} 分钟"
+	},
+	"app.ymcl.yaoguang.stats.hours": {
+		"message": "{count} 小时"
+	},
+	"app.ymcl.yaoguang.stats.never": {
+		"message": "从未"
+	},
+	"app.ymcl.yaoguang.stats.none": {
+		"message": "—"
+	},
+	"app.ymcl.yaoguang.dock.sign-in-chip": {
+		"message": "登录后选择大区"
+	},
+	"app.ymcl.yaoguang.dock.sign-in-with": {
+		"message": "使用 {provider} 登录"
+	},
 	"app.ymcl.design.description": {
 		"message": "为域内所有成员配置首页背景、焦点、音乐和卡片。发布后对全体成员生效。"
 	},

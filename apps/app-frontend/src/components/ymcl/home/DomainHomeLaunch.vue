@@ -10,7 +10,7 @@ import {
 	TriangleAlertIcon,
 } from '@modrinth/assets'
 import { ButtonStyled, defineMessages, ProgressBar, useFormatBytes, useVIntl } from '@modrinth/ui'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, inject, onUnmounted, ref, watch, watchEffect } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import {
@@ -32,7 +32,14 @@ import { list, run } from '@/helpers/instance'
 import { get_by_instance_id } from '@/helpers/process'
 import type { GameInstance } from '@/helpers/types'
 import { showInstanceInFolder } from '@/helpers/utils'
-import { ymcl, ymclErrorMessage, type YmclJoinPreview, type YmclUpdateCheck } from '@/helpers/ymcl'
+import {
+	ymcl,
+	ymclErrorMessage,
+	type YmclExternalProvider,
+	type YmclJoinPreview,
+	type YmclUpdateCheck,
+} from '@/helpers/ymcl'
+import { type ExternalProviderKind, externalProviderKind, externalProviderLabel } from '@/helpers/ymcl-external'
 import { injectDownloadManager } from '@/providers/download-manager'
 import { useYmclStore } from '@/store/ymcl'
 
@@ -40,10 +47,12 @@ import { domainHomeTransferProgress } from './domain-home-transfer'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
 import YaoguangLaunchDock from './YaoguangLaunchDock.vue'
+import { YAOGUANG_PLAY_STATS } from './yaoguang-home'
 import YaoguangServerChip from './YaoguangServerChip.vue'
 
 const props = defineProps<{ featuredServerId: string; preview?: boolean }>()
 const store = useYmclStore()
+const yaoguang = computed(() => store.isYaoguangDomain)
 const manager = injectDownloadManager()
 const { formatMessage } = useVIntl()
 const formatBytes = useFormatBytes()
@@ -101,6 +110,14 @@ let disposed = false
 const messages = defineMessages({
 	title: { id: 'app.ymcl.landing.quick-play', defaultMessage: 'Quick play' },
 	signIn: { id: 'app.ymcl.yaoguang.dock.sign-in', defaultMessage: 'Sign in to play' },
+	signInChip: {
+		id: 'app.ymcl.yaoguang.dock.sign-in-chip',
+		defaultMessage: 'Sign in to choose a server',
+	},
+	signInWith: {
+		id: 'app.ymcl.yaoguang.dock.sign-in-with',
+		defaultMessage: 'Sign in with {provider}',
+	},
 	signInCaption: {
 		id: 'app.ymcl.yaoguang.dock.sign-in-caption',
 		defaultMessage: 'Sign in with your website account to download the pack and join',
@@ -244,6 +261,45 @@ const instanceId = computed(
 		installed.value?.instance_id ??
 		(localChoice.value.startsWith('instance:') ? localChoice.value.slice(9) : ''),
 )
+const playStats = inject(YAOGUANG_PLAY_STATS, null)
+watchEffect(() => {
+	if (!playStats) return
+	const instance = instanceId.value
+		? instances.value.find((item) => item.id === instanceId.value)
+		: undefined
+	playStats.value = instance
+		? {
+				playSeconds: (instance.submitted_time_played ?? 0) + (instance.recent_time_played ?? 0),
+				lastPlayed: instance.last_played ? new Date(instance.last_played) : null,
+			}
+		: null
+})
+/** Third-party sign-in shortcuts on the signed-out 瑶光天工 home (QQ, Microsoft, …). */
+const signInProviders = ref<
+	{ key: string; code: string; type?: string; kind: ExternalProviderKind; label: string }[]
+>([])
+watch(
+	() => [yaoguang.value && store.loginRequired, store.activeDomainId] as const,
+	async ([needed, domainId]) => {
+		signInProviders.value = []
+		if (!needed || props.preview) return
+		const providers: YmclExternalProvider[] = await ymcl
+			.externalProviders(domainId)
+			.catch(() => [])
+		if (domainId !== store.activeDomainId) return
+		signInProviders.value = providers.flatMap((provider) =>
+			(provider.types?.length ? provider.types : [undefined]).map((type) => ({
+				key: type ? `${provider.code}:${type}` : provider.code,
+				code: provider.code,
+				type,
+				kind: externalProviderKind(provider.code, type),
+				label: externalProviderLabel(provider.code, type, provider.name),
+			})),
+		)
+	},
+	{ immediate: true },
+)
+
 const needsUpdate = computed(
 	() =>
 		!!installed.value &&
@@ -264,7 +320,6 @@ const waiting = computed(() => transfer.value.job?.status === 'waiting_for_user'
 const percentage = computed(() =>
 	transfer.value.fraction === null ? null : Math.round(transfer.value.fraction * 100),
 )
-const yaoguang = computed(() => store.isYaoguangDomain)
 const action = computed(() => {
 	if (preview.value?.has_pack)
 		return !installed.value ? 'download' : needsUpdate.value ? 'update' : 'launch'
@@ -602,8 +657,19 @@ onUnmounted(() => {
 		:aria-label="formatMessage(messages.title)"
 	>
 		<template v-if="yaoguang && store.loginRequired">
+			<YaoguangServerChip
+				class="yg-launch-chip"
+				:servers="[]"
+				selected-id=""
+				:placeholder="{
+					title: store.activeDomain?.display_name ?? '',
+					subtitle: formatMessage(messages.signInChip),
+					logo: store.activeDomain?.logo_url,
+				}"
+				:disabled="props.preview"
+				@activate="store.requireLogin(true)"
+			/>
 			<YaoguangLaunchDock
-				class="ml-auto mt-5"
 				:label="formatMessage(messages.signIn)"
 				action="launch"
 				:caption="formatMessage(messages.signInCaption)"
@@ -611,6 +677,31 @@ onUnmounted(() => {
 				@activate="store.requireLogin(true)"
 			>
 				<template #icon><LogInIcon /></template>
+				<template v-if="signInProviders.length" #secondary>
+					<button
+						v-for="provider in signInProviders"
+						:key="provider.key"
+						type="button"
+						class="yg-provider"
+						:data-provider="provider.kind"
+						:aria-label="formatMessage(messages.signInWith, { provider: provider.label })"
+						:title="formatMessage(messages.signInWith, { provider: provider.label })"
+						@click="store.requireLogin(true, { code: provider.code, type: provider.type })"
+					>
+						<svg
+							v-if="provider.kind === 'microsoft'"
+							viewBox="0 0 21 21"
+							class="size-5"
+							aria-hidden="true"
+						>
+							<rect x="1" y="1" width="9" height="9" fill="#f25022" />
+							<rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+							<rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+							<rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+						</svg>
+						<span v-else class="text-sm font-extrabold">{{ provider.label }}</span>
+					</button>
+				</template>
 			</YaoguangLaunchDock>
 		</template>
 		<template v-else-if="server">
@@ -926,6 +1017,14 @@ onUnmounted(() => {
 	grid-column: 2;
 	justify-self: end;
 	text-align: right;
+}
+.yg-launch-bar :deep(.yg-provider[data-provider='qq']) {
+	border-color: rgb(18 183 245 / 70%);
+	background-color: rgb(18 183 245 / 85%);
+	color: #fff;
+}
+.yg-launch-bar :deep(.yg-provider[data-provider='microsoft']) {
+	background-color: rgb(32 32 32 / 85%);
 }
 .yg-launch-bar > .yg-launch-chip {
 	grid-column: 1;

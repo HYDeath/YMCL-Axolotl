@@ -8,7 +8,7 @@ import {
 } from '@modrinth/assets'
 import { defineMessages, useVIntl } from '@modrinth/ui'
 import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, provide, ref } from 'vue'
 
 import yaoguangBackground from '@/assets/yaoguang/home-background.webp'
 import yaoguangLogo from '@/assets/yaoguang/logo.png'
@@ -27,7 +27,9 @@ import DomainHomeLaunch from './DomainHomeLaunch.vue'
 import DomainHomeMusic from './DomainHomeMusic.vue'
 import DomainHomeProfile from './DomainHomeProfile.vue'
 import YaoguangNewsPanel from './YaoguangNewsPanel.vue'
+import { YAOGUANG_PLAY_STATS, type YaoguangPlayStats } from './yaoguang-home'
 import YaoguangQuickRail from './YaoguangQuickRail.vue'
+import YaoguangStatChips from './YaoguangStatChips.vue'
 import { releaseDomainHomeVideo, useDomainHomeCarousel } from './use-domain-home-carousel'
 
 const props = withDefaults(
@@ -43,6 +45,8 @@ const store = useYmclStore()
 const { formatMessage } = useVIntl()
 const config = computed(() => normalizeDomainHomeLanding(props.config))
 const yaoguang = computed(() => store.isYaoguangDomain)
+const playStats = ref<YaoguangPlayStats | null>(null)
+provide(YAOGUANG_PLAY_STATS, playStats)
 const focusSources = computed(() => {
 	if (config.value.focusSources.length || !yaoguang.value) return config.value.focusSources
 	const declared = new Set(store.manifest?.data_sources.map((source) => source.id) ?? [])
@@ -176,7 +180,8 @@ function onFocusOut(event: FocusEvent) {
 			<div v-if="yaoguang" class="ml-auto flex min-w-0 items-center gap-3">
 				<YaoguangQuickRail v-if="!preview" />
 				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
-				<DomainHomeProfile v-if="!preview" />
+				<YaoguangStatChips v-if="!store.loginRequired" :stats="playStats" />
+				<DomainHomeProfile v-if="!preview" class="yg-home-profile" />
 			</div>
 		</header>
 
@@ -588,6 +593,17 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home--yaoguang .domain-home-description {
 	margin-left: auto;
+}
+.domain-home--yaoguang :deep(.yg-home-profile) {
+	border-color: rgb(255 255 255 / 14%);
+	border-radius: 1rem;
+	background: rgb(12 14 36 / 62%);
+	padding: 0.375rem 0.75rem 0.375rem 0.375rem;
+	backdrop-filter: blur(12px);
+}
+.domain-home--yaoguang :deep(.yg-home-profile:hover:not(:disabled)) {
+	border-color: rgb(232 199 125 / 50%);
+	background: rgb(12 14 36 / 75%);
 }
 .domain-home--yaoguang .yg-home-news {
 	align-self: end;

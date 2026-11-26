@@ -14,8 +14,14 @@ import YaoguangServerTabs from './YaoguangServerTabs.vue'
  * pack version and update badge. With more than one sub-server it opens an upward
  * list to switch; each sub-server has its own pack.
  */
-const props = defineProps<{ servers: DomainServerRow[]; selectedId: string; disabled?: boolean }>()
-const emit = defineEmits<{ select: [serverId: string] }>()
+const props = defineProps<{
+	servers: DomainServerRow[]
+	selectedId: string
+	disabled?: boolean
+	/** Static card (before sign-in): logo, title and hint; clicking emits `activate`. */
+	placeholder?: { title: string; subtitle: string; logo?: string | null } | null
+}>()
+const emit = defineEmits<{ select: [serverId: string]; activate: [] }>()
 const { formatMessage } = useVIntl()
 const messages = defineMessages({
 	switch: { id: 'app.ymcl.yaoguang.chip.switch', defaultMessage: 'Switch server' },
@@ -49,7 +55,26 @@ function choose(serverId: string) {
 </script>
 
 <template>
-	<div v-if="selected" ref="root" class="relative min-w-0">
+	<button
+		v-if="placeholder"
+		type="button"
+		class="yg-chip"
+		:disabled="disabled"
+		@click="emit('activate')"
+	>
+		<DomainImg :src="placeholder.logo" alt="" class="size-10 shrink-0 rounded-xl object-contain">
+			<template #fallback>
+				<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10">
+					<ServerIcon class="size-5 text-white/75" />
+				</span>
+			</template>
+		</DomainImg>
+		<span class="flex min-w-0 flex-col gap-0.5 text-left">
+			<span class="truncate text-sm font-semibold">{{ placeholder.title }}</span>
+			<span class="truncate text-xs text-white/60">{{ placeholder.subtitle }}</span>
+		</span>
+	</button>
+	<div v-else-if="selected" ref="root" class="relative min-w-0">
 		<div
 			v-if="open && switchable"
 			:id="listId"

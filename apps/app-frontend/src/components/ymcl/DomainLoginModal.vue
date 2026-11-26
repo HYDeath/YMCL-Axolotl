@@ -12,6 +12,7 @@ import {
 import { computed, nextTick, onMounted, ref } from 'vue'
 
 import { ymcl, ymclErrorMessage, type YmclExternalProvider } from '@/helpers/ymcl'
+import { externalProviderKind, externalProviderLabel } from '@/helpers/ymcl-external'
 import { useYmclStore } from '@/store/ymcl'
 
 /**
@@ -201,7 +202,8 @@ async function loadExternalProviders() {
 	}
 }
 
-function show() {
+/** Opens the dialog; with a provider it starts that third-party sign-in right away. */
+function show(provider: { code: string; type?: string } | null = null) {
 	attemptId += 1
 	username.value = ''
 	password.value = ''
@@ -215,6 +217,7 @@ function show() {
 	busy.value = false
 	void loadExternalProviders()
 	modal.value?.show()
+	if (provider) void signInWithExternal(provider.code, provider.type)
 }
 
 /** Cancels any pending wait and closes the dialog. A pending browser-OAuth
@@ -407,42 +410,17 @@ async function signInWithExternal(provider: string, loginType?: string) {
 	}
 }
 
-/** 平台 type code → 展示名；未识别的 code 原样大写展示。 */
-function externalTypeLabel(type: string): string {
-	const labels: Record<string, string> = {
-		qq: 'QQ',
-		wx: '微信',
-		wechat: '微信',
-		microsoft: 'Microsoft',
-		msa: 'Microsoft',
-	}
-	return labels[type.toLowerCase()] ?? type.toUpperCase()
-}
-
-function isMicrosoft(button: { code: string; type?: string }): boolean {
-	return ['microsoft', 'msa'].includes((button.type ?? button.code).toLowerCase())
-}
-
 /** 每个 provider 展开成「provider × 平台」按钮列表；types 缺失时退回单按钮。 */
 const externalButtons = computed(() =>
 	externalProviders.value.flatMap((provider) =>
-		provider.types?.length
-			? provider.types.map((type) => ({
-					key: `${provider.code}:${type}`,
-					code: provider.code,
-					type,
-					label: externalTypeLabel(type),
-					icon: provider.icon ?? null,
-				}))
-			: [
-					{
-						key: provider.code,
-						code: provider.code,
-						type: undefined,
-						label: provider.name ?? provider.code,
-						icon: provider.icon ?? null,
-					},
-				],
+		(provider.types?.length ? provider.types : [undefined]).map((type) => ({
+			key: type ? `${provider.code}:${type}` : provider.code,
+			code: provider.code,
+			type,
+			kind: externalProviderKind(provider.code, type),
+			label: externalProviderLabel(provider.code, type, provider.name),
+			icon: provider.icon ?? null,
+		})),
 	),
 )
 
@@ -478,13 +456,13 @@ defineExpose({ show })
 						:key="button.key"
 						type="button"
 						class="ymcl-external-button"
-						:data-provider="(button.type ?? button.code).toLowerCase()"
+						:data-provider="button.kind"
 						:disabled="busy"
 						@click="signInWithExternal(button.code, button.type)"
 					>
 						<img v-if="button.icon" :src="button.icon" alt="" class="size-5 object-contain" />
 						<svg
-							v-else-if="isMicrosoft(button)"
+							v-else-if="button.kind === 'microsoft'"
 							viewBox="0 0 21 21"
 							class="size-4"
 							aria-hidden="true"
@@ -622,8 +600,7 @@ defineExpose({ show })
 	background: #12b7f5;
 	color: #fff;
 }
-.ymcl-external-button[data-provider='microsoft'],
-.ymcl-external-button[data-provider='msa'] {
+.ymcl-external-button[data-provider='microsoft'] {
 	border-color: #8c8c8c;
 	background: #2f2f2f;
 	color: #fff;

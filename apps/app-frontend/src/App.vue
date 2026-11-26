@@ -226,7 +226,10 @@ const sessionLoginModal = ref<InstanceType<typeof DomainLoginModal>>()
 watch(
 	() => ymclStore.loginPromptAt,
 	(at) => {
-		if (at && !ymclStore.isPersonal) sessionLoginModal.value?.show()
+		if (!at || ymclStore.isPersonal) return
+		const provider = ymclStore.loginProvider
+		ymclStore.loginProvider = null
+		sessionLoginModal.value?.show(provider)
 	},
 )
 const APP_WINDOW_TITLE = 'YMCL (YuDream Launcher)'

@@ -31,6 +31,8 @@ interface YmclStoreState {
 	 * domain login dialog.
 	 */
 	loginPromptAt: number
+	/** Third-party provider to start right away when the sign-in dialog opens. */
+	loginProvider: { code: string; type?: string } | null
 }
 
 const EXTERNAL_POLL_INTERVAL_MS = 2000
@@ -48,6 +50,7 @@ export const useYmclStore = defineStore('ymclStore', {
 		loggingIn: false,
 		dataEpoch: 0,
 		loginPromptAt: 0,
+		loginProvider: null,
 	}),
 	getters: {
 		isPersonal: (state) => state.activeDomainId === PERSONAL_DOMAIN_ID,
@@ -147,10 +150,11 @@ export const useYmclStore = defineStore('ymclStore', {
 		 * for explicit transitions (activation, add, startup); the deduped path
 		 * absorbs bursts of session-expiry pushes.
 		 */
-		requireLogin(force = false) {
+		requireLogin(force = false, provider: { code: string; type?: string } | null = null) {
 			if (!this.loginRequired) return
 			const now = Date.now()
 			if (!force && now - this.loginPromptAt < 3000) return
+			this.loginProvider = provider
 			this.loginPromptAt = now
 		},
 		/** Kicks back to the personal domain when a domain was dismissed while
