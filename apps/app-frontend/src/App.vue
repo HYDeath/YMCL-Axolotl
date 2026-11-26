@@ -230,17 +230,20 @@ watch(
 	},
 )
 const APP_WINDOW_TITLE = 'YMCL (YuDream Launcher)'
-/** 瑶光天工 domains carry the server's name next to the launcher name. */
+/** 瑶光天工 domains show the server's name and logo in place of the launcher's. */
 const yaoguangServerName = computed(() =>
 	ymclStore.isYaoguangDomain
 		? ymclStore.manifest?.domain?.name || ymclStore.activeDomain?.display_name || ''
 		: '',
 )
+const yaoguangServerLogo = computed(
+	() => ymclStore.manifest?.domain?.logo_url || ymclStore.activeDomain?.logo_url || null,
+)
 watch(
 	yaoguangServerName,
 	(name) => {
 		getCurrentWindow()
-			.setTitle(name ? `${APP_WINDOW_TITLE} · ${name}` : APP_WINDOW_TITLE)
+			.setTitle(name || APP_WINDOW_TITLE)
 			.catch(() => {})
 	},
 	{ immediate: true },
@@ -3083,7 +3086,8 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				<div data-tauri-drag-region class="flex shrink-0 items-center gap-2">
 					<AxolotlLogo
 						class="h-full w-auto shrink-0 pointer-events-none"
-						:subtitle="yaoguangServerName || undefined"
+						:brand-name="yaoguangServerName || undefined"
+						:brand-logo="yaoguangServerName ? yaoguangServerLogo : undefined"
 					/>
 					<span
 						v-if="isBetaBuild"

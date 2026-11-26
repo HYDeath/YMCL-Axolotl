@@ -11,6 +11,7 @@ import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
 import yaoguangBackground from '@/assets/yaoguang/home-background.webp'
+import yaoguangLogo from '@/assets/yaoguang/logo.png'
 import DomainImg from '@/components/ymcl/DomainImg.vue'
 import { YAOGUANG_DEFAULT_FOCUS_SOURCES } from '@/helpers/yaoguang-domain'
 import { resolveDomainImageUrl } from '@/helpers/ymcl-domain-image'
@@ -25,6 +26,7 @@ import DomainHomeFocus from './DomainHomeFocus.vue'
 import DomainHomeLaunch from './DomainHomeLaunch.vue'
 import DomainHomeMusic from './DomainHomeMusic.vue'
 import DomainHomeProfile from './DomainHomeProfile.vue'
+import YaoguangNewsPanel from './YaoguangNewsPanel.vue'
 import YaoguangQuickRail from './YaoguangQuickRail.vue'
 import { releaseDomainHomeVideo, useDomainHomeCarousel } from './use-domain-home-carousel'
 
@@ -162,7 +164,7 @@ function onFocusOut(event: FocusEvent) {
 		</div>
 		<div class="domain-home-shade" aria-hidden="true" />
 		<header class="domain-home-header shrink-0">
-			<div class="domain-home-identity">
+			<div v-if="!yaoguang" class="domain-home-identity">
 				<DomainImg :src="domainLogo" alt="" class="domain-home-logo"
 					><template #fallback><CompassIcon class="domain-home-logo" /></template
 				></DomainImg>
@@ -185,6 +187,10 @@ function onFocusOut(event: FocusEvent) {
 			<div
 				class="domain-home-intro min-w-0 self-start pt-[clamp(1rem,15vh,10rem)] max-[900px]:pt-0"
 			>
+				<DomainImg v-if="yaoguang" :src="domainLogo" alt="" class="yg-hero-logo"
+					><template #fallback
+						><img :src="yaoguangLogo" :alt="domainName" class="yg-hero-logo" /></template
+				></DomainImg>
 				<p class="domain-home-eyebrow">
 					{{
 						playerName
@@ -199,7 +205,7 @@ function onFocusOut(event: FocusEvent) {
 					</div>
 				</Transition>
 			</div>
-			<DomainHomeFocus
+			<YaoguangNewsPanel
 				v-if="focusSources.length && yaoguang"
 				class="yg-home-news"
 				:sources="focusSources"
@@ -565,21 +571,29 @@ function onFocusOut(event: FocusEvent) {
 	gap: 1.25rem;
 	min-height: 0;
 }
+.yg-hero-logo {
+	display: block;
+	width: auto;
+	height: clamp(5rem, 15vh, 9rem);
+	margin: 0 -0.5rem 0.25rem auto;
+	object-fit: contain;
+	filter: drop-shadow(0 4px 24px rgb(0 0 0 / 45%));
+}
 .domain-home--yaoguang .domain-home-intro {
-	padding-top: clamp(0.5rem, 6vh, 4rem);
+	padding-top: 0;
 	max-width: min(34rem, 52%);
 	text-align: right;
 }
 .domain-home--yaoguang .domain-home-intro h1 {
 	max-width: none;
-	font-size: clamp(2rem, 4vw, 3.5rem);
+	font-size: clamp(1.75rem, 3.2vw, 2.75rem);
 }
 .domain-home--yaoguang .domain-home-description {
 	margin-left: auto;
 }
 .domain-home--yaoguang .yg-home-news {
 	width: min(26rem, 46%);
-	max-height: min(19rem, 34vh);
+	max-height: min(17rem, 32vh);
 	min-height: 0;
 }
 @media (max-width: 900px) {

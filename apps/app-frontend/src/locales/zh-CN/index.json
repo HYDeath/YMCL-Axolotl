@@ -18304,6 +18304,27 @@
 	"app.ymcl.yaoguang.dock.sign-in-caption": {
 		"message": "使用官网账号登录后即可下载整合包并进服"
 	},
+	"app.ymcl.yaoguang.news.label": {
+		"message": "资讯"
+	},
+	"app.ymcl.yaoguang.news.more": {
+		"message": "更多"
+	},
+	"app.ymcl.yaoguang.news.empty": {
+		"message": "暂无内容"
+	},
+	"app.ymcl.yaoguang.news.error": {
+		"message": "加载失败"
+	},
+	"app.ymcl.yaoguang.news.retry": {
+		"message": "重试"
+	},
+	"app.ymcl.yaoguang.news.pinned": {
+		"message": "置顶"
+	},
+	"app.ymcl.yaoguang.news.untitled": {
+		"message": "无标题"
+	},
 	"app.ymcl.design.description": {
 		"message": "为域内所有成员配置首页背景、焦点、音乐和卡片。发布后对全体成员生效。"
 	},

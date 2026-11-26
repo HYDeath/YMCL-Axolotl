@@ -18302,6 +18302,27 @@
 	"app.ymcl.yaoguang.dock.sign-in-caption": {
 		"message": "Sign in with your website account to download the pack and join"
 	},
+	"app.ymcl.yaoguang.news.label": {
+		"message": "News"
+	},
+	"app.ymcl.yaoguang.news.more": {
+		"message": "More"
+	},
+	"app.ymcl.yaoguang.news.empty": {
+		"message": "Nothing here yet."
+	},
+	"app.ymcl.yaoguang.news.error": {
+		"message": "Could not load."
+	},
+	"app.ymcl.yaoguang.news.retry": {
+		"message": "Retry"
+	},
+	"app.ymcl.yaoguang.news.pinned": {
+		"message": "Pinned"
+	},
+	"app.ymcl.yaoguang.news.untitled": {
+		"message": "Untitled"
+	},
 	"app.ymcl.design.description": {
 		"message": "Configure home backgrounds, highlights, music and cards for every member. Publishing makes the changes visible to everyone."
 	},
