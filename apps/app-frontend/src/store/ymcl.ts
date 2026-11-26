@@ -231,6 +231,10 @@ export const useYmclStore = defineStore('ymclStore', {
 			try {
 				const next = await ymcl.refreshManifest().catch(() => null)
 				this.setManifest(next ?? this.manifest)
+				// The refresh also re-probes the domain identity (name, logo); pull the
+				// updated rows so the title bar and home follow admin changes live.
+				const domainState = await ymcl.domainsState().catch(() => null)
+				if (domainState) this.applyDomainsState(domainState)
 			} finally {
 				this.loadingManifest = false
 			}
