@@ -12,6 +12,7 @@ import {
 } from '@/helpers/ymcl'
 import { mapHomeProfileToDashboard, type YmclHomeProfile } from '@/helpers/ymcl-home'
 import { normalizeYmclManifest } from '@/helpers/ymcl-nav'
+import { isYaoguangDomain } from '@/helpers/yaoguang-domain'
 
 interface YmclStoreState {
 	domains: YmclDomainSummary[]
@@ -52,6 +53,10 @@ export const useYmclStore = defineStore('ymclStore', {
 		isPersonal: (state) => state.activeDomainId === PERSONAL_DOMAIN_ID,
 		activeDomain: (state) =>
 			state.domains.find((domain) => domain.id === state.activeDomainId) ?? null,
+		/** 瑶光天工 exclusive home applies only to the server's own allowlisted domains. */
+		isYaoguangDomain(): boolean {
+			return !this.isPersonal && isYaoguangDomain(this.activeDomain)
+		},
 		/**
 		 * True when the active domain demands authentication (YAP `auth.required`)
 		 * but no session is established: domain content is off-limits until the

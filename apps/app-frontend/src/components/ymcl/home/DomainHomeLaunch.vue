@@ -8,7 +8,7 @@ import {
 	TerminalSquareIcon,
 	TriangleAlertIcon,
 } from '@modrinth/assets'
-import { ButtonStyled, defineMessages, useFormatBytes, useVIntl } from '@modrinth/ui'
+import { ButtonStyled, defineMessages, ProgressBar, useFormatBytes, useVIntl } from '@modrinth/ui'
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
@@ -254,6 +254,10 @@ const transfer = computed(() =>
 	),
 )
 const waiting = computed(() => transfer.value.job?.status === 'waiting_for_user')
+const percentage = computed(() =>
+	transfer.value.fraction === null ? null : Math.round(transfer.value.fraction * 100),
+)
+const yaoguang = computed(() => store.isYaoguangDomain)
 const action = computed(() => {
 	if (preview.value?.has_pack)
 		return !installed.value ? 'download' : needsUpdate.value ? 'update' : 'launch'
@@ -619,8 +623,56 @@ onUnmounted(() => {
 				</div>
 			</fieldset>
 
+			<div
+				v-if="busy && !yaoguang"
+				class="mt-4 rounded-2xl border border-white/15 bg-black/30 p-5 backdrop-blur-xl"
+			>
+				<div class="flex items-center justify-between gap-4" role="status" aria-live="polite">
+					<h2 class="m-0 flex min-w-0 items-center gap-2 text-lg font-semibold">
+						<TriangleAlertIcon v-if="waiting" class="size-5 shrink-0 text-orange" />
+						<SpinnerIcon
+							v-else
+							class="size-5 shrink-0 animate-spin text-white/60 motion-reduce:animate-none"
+						/>
+						{{ formatMessage(statusTitle) }}
+					</h2>
+					<span
+						v-if="working && percentage !== null && !waiting && !launching"
+						class="shrink-0 text-lg font-medium tabular-nums"
+						>{{ percentage }}%</span
+					>
+				</div>
+				<p v-if="versionText && operation" class="mb-0 mt-2 text-xs text-white/60">
+					{{ versionText }}
+				</p>
+				<ProgressBar
+					v-if="!waiting"
+					class="mt-4"
+					:progress="working ? (transfer.fraction ?? 0) : 0"
+					:waiting="!working || transfer.fraction === null"
+					:gradient-border="false"
+					full-width
+				/>
+				<div
+					v-if="progressDetail || operation"
+					class="mt-3 flex flex-wrap items-center justify-between gap-3 text-xs text-white/60"
+				>
+					<span v-if="progressDetail && !waiting">{{ progressDetail }}</span>
+					<RouterLink
+						v-if="operation"
+						:to="
+							operation.jobId
+								? { path: '/downloads', query: { job: operation.jobId } }
+								: '/downloads'
+						"
+						class="ml-auto cursor-pointer text-white/80 hover:text-white hover:underline"
+					>
+						{{ formatMessage(messages.downloads) }} →
+					</RouterLink>
+				</div>
+			</div>
 			<YaoguangLaunchDock
-				v-if="busy"
+				v-else-if="busy"
 				class="ml-auto mt-4"
 				:label="formatMessage(messages[dockAction])"
 				:action="dockAction"
@@ -652,7 +704,11 @@ onUnmounted(() => {
 			</YaoguangLaunchDock>
 			<template v-else>
 				<YaoguangLaunchDock
-					v-if="!(launched && instanceId) && !(action === 'create' && !error && preview?.available)"
+					v-if="
+						yaoguang &&
+						!(launched && instanceId) &&
+						!(action === 'create' && !error && preview?.available)
+					"
 					class="ml-auto mt-5"
 					:label="formatMessage(error ? messages.retry : messages[action])"
 					:action="dockAction"
@@ -707,6 +763,18 @@ onUnmounted(() => {
 						color="brand"
 					>
 						<RouterLink to="/create">{{ formatMessage(messages.create) }}</RouterLink>
+					</ButtonStyled>
+					<ButtonStyled v-else size="large" color="brand">
+						<button
+							type="button"
+							:disabled="(!error && (!preview || !preview.available)) || props.preview"
+							@click="execute"
+						>
+							<RefreshCwIcon v-if="error || action === 'update'" /><DownloadIcon
+								v-else-if="action === 'download'"
+							/><PlayIcon v-else />
+							{{ formatMessage(error ? messages.retry : messages[action]) }}
+						</button>
 					</ButtonStyled>
 				</div>
 				<p

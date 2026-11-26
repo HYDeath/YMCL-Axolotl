@@ -11,6 +11,7 @@ import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, ref } from 'vue'
 
 import DomainImg from '@/components/ymcl/DomainImg.vue'
+import { YAOGUANG_DEFAULT_FOCUS_SOURCES } from '@/helpers/yaoguang-domain'
 import { resolveDomainImageUrl } from '@/helpers/ymcl-domain-image'
 import { useYmclStore } from '@/store/ymcl'
 
@@ -37,6 +38,12 @@ const props = withDefaults(
 const store = useYmclStore()
 const { formatMessage } = useVIntl()
 const config = computed(() => normalizeDomainHomeLanding(props.config))
+const yaoguang = computed(() => store.isYaoguangDomain)
+const focusSources = computed(() => {
+	if (config.value.focusSources.length || !yaoguang.value) return config.value.focusSources
+	const declared = new Set(store.manifest?.data_sources.map((source) => source.id) ?? [])
+	return YAOGUANG_DEFAULT_FOCUS_SOURCES.filter((id) => declared.has(id))
+})
 
 const domainName = computed(
 	() => store.manifest?.domain?.name || store.activeDomain?.display_name || '',
@@ -109,7 +116,11 @@ function onFocusOut(event: FocusEvent) {
 <template>
 	<section
 		class="domain-home min-h-full gap-[clamp(1rem,3vh,2rem)] overflow-hidden"
-		:class="{ 'domain-home-preview': preview, 'domain-home-inactive': !active }"
+		:class="{
+			'domain-home-preview': preview,
+			'domain-home-inactive': !active,
+			'domain-home--yaoguang': yaoguang,
+		}"
 		:style="{ '--domain-home-overlay': config.overlay / 100 }"
 	>
 		<div class="domain-home-scenery" aria-hidden="true">
@@ -156,7 +167,7 @@ function onFocusOut(event: FocusEvent) {
 
 		<div
 			class="domain-home-main grid min-w-0 flex-1 items-stretch gap-8 py-[clamp(0.5rem,2vh,2rem)]"
-			:class="{ 'has-focus': config.focusSources.length > 0 }"
+			:class="{ 'has-focus': focusSources.length > 0 }"
 		>
 			<div
 				class="domain-home-intro min-w-0 self-start pt-[clamp(1rem,15vh,10rem)] max-[900px]:pt-0"
@@ -175,10 +186,10 @@ function onFocusOut(event: FocusEvent) {
 					</div>
 				</Transition>
 			</div>
-			<div v-if="config.focusSources.length" class="relative min-h-0 min-w-0">
+			<div v-if="focusSources.length" class="relative min-h-0 min-w-0">
 				<DomainHomeFocus
 					class="min-h-0 max-h-full min-[901px]:absolute min-[901px]:inset-x-0 min-[901px]:top-1/2 min-[901px]:-translate-y-1/2"
-					:sources="config.focusSources"
+					:sources="focusSources"
 					:preview="preview"
 				/>
 			</div>
@@ -252,11 +263,8 @@ function onFocusOut(event: FocusEvent) {
 	padding: clamp(1.5rem, 4vw, 3rem);
 	padding-block: clamp(1rem, 3vh, 2rem);
 	padding-inline-end: max(var(--domain-home-navigation-space, 0px), clamp(1.5rem, 4vw, 3rem));
-	--yg-jade: #2d6663;
-	--yg-gold: #e8c77d;
-	--yg-ink: #0b1517;
 	isolation: isolate;
-	background: var(--yg-ink);
+	background: #111d22;
 	color: #fff;
 }
 .domain-home-preview {
@@ -275,9 +283,12 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-scenery {
 	background:
-		radial-gradient(ellipse at 78% 18%, rgb(232 199 125 / 16%), transparent 55%),
-		radial-gradient(ellipse at 20% 85%, color-mix(in srgb, var(--yg-jade) 55%, transparent), transparent 60%),
-		linear-gradient(160deg, #1d3a3a, var(--yg-ink) 78%);
+		radial-gradient(
+			ellipse at 75% 20%,
+			color-mix(in srgb, var(--color-brand) 24%, #263d48),
+			transparent 65%
+		),
+		linear-gradient(155deg, #24363e, #10191d 80%);
 }
 .domain-home-background {
 	object-fit: cover;
@@ -293,9 +304,8 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-shade {
 	background:
-		linear-gradient(0deg, rgb(6 14 15 / 88%), transparent 62%),
-		linear-gradient(90deg, rgb(6 14 15 / 55%), transparent 70%),
-		radial-gradient(ellipse at 50% 120%, rgb(45 102 99 / 35%), transparent 60%),
+		linear-gradient(0deg, rgb(5 11 14 / 85%), transparent 65%),
+		linear-gradient(90deg, rgb(5 11 14 / 40%), transparent 80%),
 		rgb(0 0 0 / var(--domain-home-overlay));
 }
 .domain-home-header {
@@ -338,36 +348,21 @@ function onFocusOut(event: FocusEvent) {
 	grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
 }
 .domain-home-eyebrow {
-	display: inline-flex;
-	align-items: center;
-	gap: 0.6rem;
 	margin: 0 0 1rem;
-	font-size: 0.8125rem;
-	font-weight: 600;
-	letter-spacing: 0.32em;
-	color: var(--yg-gold, #e8c77d);
-}
-.domain-home-eyebrow::before {
-	content: '';
-	width: 2rem;
-	height: 1px;
-	background: linear-gradient(90deg, transparent, var(--yg-gold, #e8c77d));
+	font-size: 0.875rem;
+	font-weight: 500;
+	color: rgb(255 255 255 / 75%);
 }
 .domain-home-intro h1 {
 	margin: 0;
 	max-width: 14em;
-	font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
 	font-size: clamp(2.5rem, 5vw, 4.5rem);
-	font-weight: 900;
-	letter-spacing: 0.08em;
+	font-weight: 700;
+	letter-spacing: -0.04em;
 	line-height: 1.15;
 	text-wrap: balance;
 	overflow-wrap: anywhere;
-	background: linear-gradient(180deg, #fffaf0 30%, #f0d9a4 100%);
-	-webkit-background-clip: text;
-	background-clip: text;
-	color: transparent;
-	filter: drop-shadow(0 2px 18px rgb(0 0 0 / 35%));
+	text-shadow: 0 2px 24px rgb(0 0 0 / 20%);
 }
 .domain-home-description {
 	max-width: 32em;
@@ -390,16 +385,14 @@ function onFocusOut(event: FocusEvent) {
 	flex-shrink: 0;
 	place-items: center;
 	padding: 0;
-	border: 1px solid rgb(232 199 125 / 28%);
+	border: 1px solid rgb(255 255 255 / 16%);
 	border-radius: 50%;
-	background: rgb(16 38 38 / 55%);
+	background: rgb(0 0 0 / 16%);
 	color: #fff;
 	cursor: pointer;
-	backdrop-filter: blur(10px);
 }
 .domain-home-circle:hover {
-	border-color: rgb(232 199 125 / 60%);
-	background: rgb(45 102 99 / 70%);
+	background: rgb(255 255 255 / 18%);
 }
 .domain-home-circle svg {
 	width: 0.875rem;
@@ -432,12 +425,11 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-dots [aria-current='true'] span {
 	width: 1.5rem;
-	background: var(--yg-gold, #e8c77d);
-	box-shadow: 0 0 8px rgb(232 199 125 / 60%);
+	background: #fff;
 }
 .domain-home-footer {
 	display: grid;
-	grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem);
+	grid-template-columns: minmax(0, 1fr) minmax(22rem, 28rem);
 	align-items: end;
 	gap: 1.5rem;
 }
@@ -468,6 +460,79 @@ function onFocusOut(event: FocusEvent) {
 .domain-home-copy-leave-to {
 	opacity: 0;
 	transform: translateY(-0.5rem);
+}
+.domain-home--yaoguang {
+	--yg-jade: #2d6663;
+	--yg-gold: #e8c77d;
+	--yg-ink: #0b1517;
+	background: var(--yg-ink);
+}
+.domain-home--yaoguang .domain-home-scenery {
+	background:
+		radial-gradient(ellipse at 78% 18%, rgb(232 199 125 / 16%), transparent 55%),
+		radial-gradient(
+			ellipse at 20% 85%,
+			color-mix(in srgb, var(--yg-jade) 55%, transparent),
+			transparent 60%
+		),
+		linear-gradient(160deg, #1d3a3a, var(--yg-ink) 78%);
+}
+.domain-home--yaoguang .domain-home-shade {
+	background:
+		linear-gradient(0deg, rgb(6 14 15 / 88%), transparent 62%),
+		linear-gradient(90deg, rgb(6 14 15 / 55%), transparent 70%),
+		radial-gradient(ellipse at 50% 120%, rgb(45 102 99 / 35%), transparent 60%),
+		rgb(0 0 0 / var(--domain-home-overlay));
+}
+.domain-home--yaoguang .domain-home-identity strong {
+	color: var(--yg-gold);
+	letter-spacing: 0.12em;
+}
+.domain-home--yaoguang .domain-home-eyebrow {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.6rem;
+	font-size: 0.8125rem;
+	font-weight: 600;
+	letter-spacing: 0.32em;
+	color: var(--yg-gold);
+}
+.domain-home--yaoguang .domain-home-eyebrow::before {
+	content: '';
+	width: 2rem;
+	height: 1px;
+	background: linear-gradient(90deg, transparent, var(--yg-gold));
+}
+.domain-home--yaoguang .domain-home-intro h1 {
+	font-family: 'Noto Serif SC', 'Source Han Serif SC', 'Songti SC', 'STSong', serif;
+	font-weight: 900;
+	letter-spacing: 0.08em;
+	background: linear-gradient(180deg, #fffaf0 30%, #f0d9a4 100%);
+	-webkit-background-clip: text;
+	background-clip: text;
+	color: transparent;
+	text-shadow: none;
+	filter: drop-shadow(0 2px 18px rgb(0 0 0 / 35%));
+}
+.domain-home--yaoguang .domain-home-circle {
+	border-color: rgb(232 199 125 / 28%);
+	background: rgb(16 38 38 / 55%);
+	backdrop-filter: blur(10px);
+}
+.domain-home--yaoguang .domain-home-circle:hover {
+	border-color: rgb(232 199 125 / 60%);
+	background: rgb(45 102 99 / 70%);
+}
+.domain-home--yaoguang .domain-home-dots [aria-current='true'] span {
+	background: var(--yg-gold);
+	box-shadow: 0 0 8px rgb(232 199 125 / 60%);
+}
+.domain-home--yaoguang .domain-home-footer {
+	grid-template-columns: minmax(0, 1fr) minmax(22rem, 30rem);
+}
+.domain-home--yaoguang :deep(.focus-tab[aria-pressed='true']) {
+	border-color: rgb(232 199 125 / 55%);
+	color: var(--yg-gold);
 }
 @media (max-width: 900px) {
 	.domain-home-main.has-focus {
