@@ -23,7 +23,6 @@ import { useYmclStore } from '@/store/ymcl'
  * dialog forces character creation before completing the sign-in.
  */
 
-type YggProfile = { id: string; name: string }
 type YggCredential = { profile: { id: string; name: string } }
 
 const emit = defineEmits<{
@@ -42,9 +41,8 @@ const characterName = ref('')
 const busy = ref(false)
 const error = ref<string | null>(null)
 const notice = ref<string | null>(null)
-const step = ref<'form' | 'profiles' | 'character'>('form')
+const step = ref<'form' | 'character'>('form')
 const mode = ref<'login' | 'register'>('login')
-const pendingProfiles = ref<YggProfile[]>([])
 const externalProviders = ref<YmclExternalProvider[]>([])
 const oauthInFlight = ref(false)
 /**
@@ -60,8 +58,12 @@ const authMethods = computed(() => auth.value?.methods ?? [])
 const hasOauth = computed(() =>
 	authMethods.value.some((method) => method.type === 'oauth-web'),
 )
+/** The domain can switch launcher password sign-in off (QQ / Microsoft / browser only). */
+const hasPassword = computed(() =>
+	authMethods.value.some((method) => method.type === 'password'),
+)
 const registrationEnabled = computed(
-	() => auth.value?.registration?.enabled !== false,
+	() => hasPassword.value && auth.value?.registration?.enabled !== false,
 )
 const formValid = computed(
 	() => username.value.trim().length > 0 && password.value.length > 0,
@@ -132,9 +134,25 @@ const messages = defineMessages({
 		id: 'app.ymcl.domain-login.register-description',
 		defaultMessage: '填写信息注册域账号。注册后需完成邮箱验证才能登录。',
 	},
-	profilePrompt: {
-		id: 'app.ymcl.domain-login.profile-prompt',
-		defaultMessage: '该账号有多个 Minecraft 角色，请选择要使用的角色：',
+	profileChosen: {
+		id: 'app.ymcl.domain-login.profile-chosen',
+		defaultMessage: '已进入角色「{name}」，其他角色和小号可在账号面板中切换。',
+	},
+	externalSignIn: {
+		id: 'app.ymcl.domain-login.external.sign-in',
+		defaultMessage: '使用 {provider} 登录',
+	},
+	externalBindRequired: {
+		id: 'app.ymcl.domain-login.external.bind-required',
+		defaultMessage: '该账号还没有绑定到「{domain}」，请先在官网个人中心完成绑定后再登录。',
+	},
+	externalTimeout: {
+		id: 'app.ymcl.domain-login.external.timeout',
+		defaultMessage: '第三方登录未完成或已超时，请重试。',
+	},
+	externalOnly: {
+		id: 'app.ymcl.domain-login.external.only',
+		defaultMessage: '请选择下面的方式登录，登录后会自动进入你的角色。',
 	},
 	yggFailed: {
 		id: 'app.ymcl.domain-login.ygg-failed',
@@ -193,7 +211,6 @@ function show() {
 	notice.value = null
 	step.value = 'form'
 	mode.value = 'login'
-	pendingProfiles.value = []
 	oauthInFlight.value = false
 	busy.value = false
 	void loadExternalProviders()
@@ -286,13 +303,14 @@ async function linkYggProfile(id: number, profileName?: string) {
 	try {
 		const result = await ymcl.yggExchange(ymclStore.activeDomainId, profileName)
 		if (id !== attemptId) return
-		if (!profileName && result.profiles.length > 1) {
-			pendingProfiles.value = result.profiles
-			step.value = 'profiles'
-			busy.value = false
-			return
-		}
 		await completeSignIn(result.credentials)
+		if (!profileName && result.profiles.length > 1) {
+			addNotification({
+				type: 'info',
+				title: formatMessage(messages.title, { domain: domainName.value }),
+				text: formatMessage(messages.profileChosen, { name: result.credentials.profile.name }),
+			})
+		}
 	} catch (err) {
 		if (id !== attemptId) return
 		const message = ymclErrorMessage(err)
@@ -313,7 +331,7 @@ async function linkYggProfile(id: number, profileName?: string) {
 		notice.value = formatMessage(messages.yggFailed, { error: message })
 		busy.value = false
 	} finally {
-		if (id === attemptId && step.value !== 'character' && step.value !== 'profiles') {
+		if (id === attemptId && step.value !== 'character') {
 			busy.value = false
 		}
 	}
@@ -337,22 +355,6 @@ async function createCharacter() {
 			error.value = ymclErrorMessage(err)
 			busy.value = false
 		}
-	}
-}
-
-async function chooseProfile(profileName: string) {
-	if (busy.value) return
-	error.value = null
-	busy.value = true
-	const id = ++attemptId
-	try {
-		const result = await ymcl.yggExchange(ymclStore.activeDomainId, profileName)
-		if (id !== attemptId) return
-		await completeSignIn(result.credentials)
-	} catch (err) {
-		if (id === attemptId) error.value = ymclErrorMessage(err)
-	} finally {
-		if (id === attemptId) busy.value = false
 	}
 }
 
@@ -391,10 +393,10 @@ async function signInWithExternal(provider: string, loginType?: string) {
 			return
 		}
 		if (poll?.status === 'bind_required') {
-			error.value = '该第三方账号尚未绑定域账号，请先在站点完成绑定'
+			error.value = formatMessage(messages.externalBindRequired, { domain: domainName.value })
 			return
 		}
-		error.value = '第三方登录未完成或已超时'
+		error.value = formatMessage(messages.externalTimeout)
 	} catch (err) {
 		if (id === attemptId) error.value = ymclErrorMessage(err)
 	} finally {
@@ -407,8 +409,18 @@ async function signInWithExternal(provider: string, loginType?: string) {
 
 /** 平台 type code → 展示名；未识别的 code 原样大写展示。 */
 function externalTypeLabel(type: string): string {
-	const labels: Record<string, string> = { qq: 'QQ', wx: '微信', wechat: '微信' }
+	const labels: Record<string, string> = {
+		qq: 'QQ',
+		wx: '微信',
+		wechat: '微信',
+		microsoft: 'Microsoft',
+		msa: 'Microsoft',
+	}
 	return labels[type.toLowerCase()] ?? type.toUpperCase()
+}
+
+function isMicrosoft(button: { code: string; type?: string }): boolean {
+	return ['microsoft', 'msa'].includes((button.type ?? button.code).toLowerCase())
 }
 
 /** 每个 provider 展开成「provider × 平台」按钮列表；types 缺失时退回单按钮。 */
@@ -454,9 +466,37 @@ defineExpose({ show })
 					{{
 						mode === 'register'
 							? formatMessage(messages.registerDescription)
-							: formatMessage(messages.description)
+							: hasPassword
+								? formatMessage(messages.description)
+								: formatMessage(messages.externalOnly)
 					}}
 				</p>
+
+				<div v-if="mode === 'login' && externalButtons.length" class="flex flex-col gap-2">
+					<button
+						v-for="button in externalButtons"
+						:key="button.key"
+						type="button"
+						class="ymcl-external-button"
+						:data-provider="(button.type ?? button.code).toLowerCase()"
+						:disabled="busy"
+						@click="signInWithExternal(button.code, button.type)"
+					>
+						<img v-if="button.icon" :src="button.icon" alt="" class="size-5 object-contain" />
+						<svg
+							v-else-if="isMicrosoft(button)"
+							viewBox="0 0 21 21"
+							class="size-4"
+							aria-hidden="true"
+						>
+							<rect x="1" y="1" width="9" height="9" fill="#f25022" />
+							<rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+							<rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+							<rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+						</svg>
+						{{ formatMessage(messages.externalSignIn, { provider: button.label }) }}
+					</button>
+				</div>
 
 				<div v-if="registrationEnabled" class="flex gap-2">
 					<ButtonStyled :color="mode === 'login' ? 'brand' : 'standard'">
@@ -471,7 +511,7 @@ defineExpose({ show })
 					</ButtonStyled>
 				</div>
 
-				<label class="flex flex-col gap-2 font-semibold">
+				<label v-if="hasPassword" class="flex flex-col gap-2 font-semibold">
 					{{ formatMessage(messages.usernameLabel) }}
 					<StyledInput
 						v-model="username"
@@ -493,7 +533,7 @@ defineExpose({ show })
 						@keyup.enter="submitRegister"
 					/>
 				</label>
-				<label class="flex flex-col gap-2 font-semibold">
+				<label v-if="hasPassword" class="flex flex-col gap-2 font-semibold">
 					{{ formatMessage(messages.passwordLabel) }}
 					<StyledInput
 						v-model="password"
@@ -505,7 +545,7 @@ defineExpose({ show })
 					/>
 				</label>
 				<div class="flex flex-wrap items-center gap-2">
-					<ButtonStyled color="brand">
+					<ButtonStyled v-if="hasPassword" color="brand">
 						<button
 							v-if="mode === 'login'"
 							:disabled="busy || !formValid"
@@ -533,47 +573,6 @@ defineExpose({ show })
 					</ButtonStyled>
 				</div>
 
-				<div v-if="mode === 'login' && externalButtons.length" class="flex flex-col gap-2">
-					<ButtonStyled
-						v-for="button in externalButtons"
-						:key="button.key"
-						type="standard"
-					>
-						<button
-							:disabled="busy"
-							@click="signInWithExternal(button.code, button.type)"
-						>
-							<img
-								v-if="button.icon"
-								:src="button.icon"
-								alt=""
-								class="h-4 w-4 object-contain"
-							/>
-							使用 {{ button.label }} 登录
-						</button>
-					</ButtonStyled>
-				</div>
-			</template>
-
-			<template v-else-if="step === 'profiles'">
-				<p class="m-0 text-secondary">{{ formatMessage(messages.profilePrompt) }}</p>
-				<ButtonStyled
-					v-for="profile in pendingProfiles"
-					:key="profile.id"
-					class="w-full"
-				>
-					<button :disabled="busy" @click="chooseProfile(profile.name)">
-						<SpinnerIcon v-if="busy" class="animate-spin" />
-						{{ profile.name }}
-					</button>
-				</ButtonStyled>
-				<div class="flex justify-end">
-					<ButtonStyled type="standard">
-						<button @click="cancel">
-							{{ formatMessage(commonMessages.cancelButton) }}
-						</button>
-					</ButtonStyled>
-				</div>
 			</template>
 
 			<template v-else>
@@ -613,3 +612,20 @@ defineExpose({ show })
 		</div>
 	</NewModal>
 </template>
+
+<style scoped>
+.ymcl-external-button {
+	@apply flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-solid border-surface-4 bg-surface-3 px-4 font-semibold text-contrast transition-[filter] hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-60;
+}
+.ymcl-external-button[data-provider='qq'] {
+	border-color: #12b7f5;
+	background: #12b7f5;
+	color: #fff;
+}
+.ymcl-external-button[data-provider='microsoft'],
+.ymcl-external-button[data-provider='msa'] {
+	border-color: #8c8c8c;
+	background: #2f2f2f;
+	color: #fff;
+}
+</style>
