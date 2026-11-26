@@ -54,12 +54,10 @@ const lastPlayed = computed(() => {
 
 <style scoped>
 .yg-stats {
-	@apply flex items-stretch rounded-2xl border border-solid px-1 backdrop-blur-md;
-	border-color: rgb(255 255 255 / 14%);
-	background: rgb(12 14 36 / 62%);
+	@apply flex items-stretch rounded-xl border border-solid border-white/10 bg-black/50 shadow-lg backdrop-blur-md;
 }
 .yg-stat {
-	@apply flex items-center gap-2.5 px-3 py-2;
+	@apply flex min-w-[10rem] items-center gap-2.5 px-3 py-2.5;
 }
 .yg-stat-label {
 	@apply text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-white/55;
@@ -68,6 +66,6 @@ const lastPlayed = computed(() => {
 	@apply truncate text-sm font-bold text-white;
 }
 .yg-stat-divider {
-	@apply my-2 w-px bg-white/15;
+	@apply w-px bg-white/10;
 }
 </style>

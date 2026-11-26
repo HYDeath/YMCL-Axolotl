@@ -123,3 +123,20 @@ test('slides preserve order, use unique identities and cap eager image loading',
 	assert.equal(home.slides[2].image, '/scene-0.png')
 	assert.equal(slides[0].title, ' A ')
 })
+
+test('per-server backgrounds keep shareable media and drop empty or local entries', () => {
+	const landing = normalizeDomainHomeLanding({
+		serverBackgrounds: {
+			survival: { image: 'https://yg.example/survival.webp' },
+			modded: { image: '/api/files/2/content', video: 'https://yg.example/modded.mp4' },
+			broken: { image: 'C:\\art.png', video: 'file:///art.mp4' },
+			empty: {},
+			' ': { image: 'https://yg.example/x.png' },
+		},
+	})
+	assert.deepEqual(landing.serverBackgrounds, {
+		survival: { image: 'https://yg.example/survival.webp', video: '' },
+		modded: { image: '/api/files/2/content', video: 'https://yg.example/modded.mp4' },
+	})
+	assert.deepEqual(normalizeDomainHomeLanding({ serverBackgrounds: 'nope' }).serverBackgrounds, {})
+})

@@ -18,10 +18,8 @@ const props = defineProps<{
 	servers: DomainServerRow[]
 	selectedId: string
 	disabled?: boolean
-	/** Static card (before sign-in): logo, title and hint; clicking emits `activate`. */
-	placeholder?: { title: string; subtitle: string; logo?: string | null } | null
 }>()
-const emit = defineEmits<{ select: [serverId: string]; activate: [] }>()
+const emit = defineEmits<{ select: [serverId: string] }>()
 const { formatMessage } = useVIntl()
 const messages = defineMessages({
 	switch: { id: 'app.ymcl.yaoguang.chip.switch', defaultMessage: 'Switch server' },
@@ -55,26 +53,7 @@ function choose(serverId: string) {
 </script>
 
 <template>
-	<button
-		v-if="placeholder"
-		type="button"
-		class="yg-chip"
-		:disabled="disabled"
-		@click="emit('activate')"
-	>
-		<DomainImg :src="placeholder.logo" alt="" class="size-10 shrink-0 rounded-xl object-contain">
-			<template #fallback>
-				<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10">
-					<ServerIcon class="size-5 text-white/75" />
-				</span>
-			</template>
-		</DomainImg>
-		<span class="flex min-w-0 flex-col gap-0.5 text-left">
-			<span class="truncate text-sm font-semibold">{{ placeholder.title }}</span>
-			<span class="truncate text-xs text-white/60">{{ placeholder.subtitle }}</span>
-		</span>
-	</button>
-	<div v-else-if="selected" ref="root" class="relative min-w-0">
+	<div v-if="selected" ref="root" class="relative min-w-0">
 		<div
 			v-if="open && switchable"
 			:id="listId"
@@ -100,22 +79,24 @@ function choose(serverId: string) {
 			<DomainImg
 				:src="selected.favicon"
 				alt=""
-				class="size-10 shrink-0 rounded-xl object-cover [image-rendering:pixelated]"
+				class="size-12 shrink-0 rounded-lg border border-solid border-white/10 object-cover [image-rendering:pixelated]"
 			>
 				<template #fallback>
-					<span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white/10">
-						<ServerIcon class="size-5 text-white/75" />
+					<span
+						class="grid size-12 shrink-0 place-items-center rounded-lg border border-solid border-white/10 bg-white/10"
+					>
+						<ServerIcon class="size-6 text-white/75" />
 					</span>
 				</template>
 			</DomainImg>
 			<span class="flex min-w-0 flex-col gap-0.5 text-left">
+				<span class="truncate text-lg font-semibold">{{ selected.name }}</span>
 				<span class="flex min-w-0 items-center gap-2">
-					<span class="truncate text-sm font-semibold">{{ selected.name }}</span>
+					<span class="truncate text-sm text-white/50">{{ detail }}</span>
 					<span v-if="selected.hasUpdate" class="yg-chip-badge">{{
 						formatMessage(messages.update)
 					}}</span>
 				</span>
-				<span class="truncate text-xs text-white/60">{{ detail }}</span>
 			</span>
 			<ChevronUpIcon
 				v-if="switchable"
@@ -128,25 +109,22 @@ function choose(serverId: string) {
 
 <style scoped>
 .yg-chip {
-	@apply flex max-w-[20rem] cursor-pointer items-center gap-3 rounded-2xl border border-solid py-2 pl-2 pr-4 text-white backdrop-blur-md transition-colors disabled:cursor-default;
-	border-color: rgb(255 255 255 / 14%);
-	background: rgb(12 14 36 / 68%);
+	@apply flex max-w-[28rem] cursor-pointer items-center gap-3 rounded-xl border border-solid border-white/10 bg-black/50 p-4 text-white shadow-lg transition-colors disabled:cursor-default;
 }
 .yg-chip:hover:not(:disabled) {
-	border-color: rgb(232 199 125 / 50%);
+	@apply border-white/25 bg-black/60;
 }
 .yg-chip:focus-visible {
 	@apply outline outline-2 outline-offset-2 outline-white;
 }
 .yg-chip-badge {
-	@apply shrink-0 rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold;
-	color: #0b1517;
-	background: #e8c77d;
+	@apply shrink-0 rounded-md border border-solid px-2 py-0.5 text-xs font-medium;
+	color: #c084fc;
+	border-color: rgb(168 85 247 / 30%);
+	background: rgb(168 85 247 / 15%);
+	box-shadow: 0 0 8px rgb(147 51 234 / 20%);
 }
 .yg-chip-pop {
-	@apply rounded-2xl border border-solid backdrop-blur-xl;
-	border-color: rgb(232 199 125 / 25%);
-	background: rgb(12 14 36 / 88%);
-	box-shadow: 0 16px 40px rgb(0 0 0 / 45%);
+	@apply rounded-xl border border-solid border-white/10 bg-black/70 shadow-lg backdrop-blur-xl;
 }
 </style>

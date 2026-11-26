@@ -876,6 +876,7 @@ fn main() {
                         "ymcl_manifest_get",
                         "ymcl_manifest_refresh",
                         "ymcl_data_fetch",
+                        "ymcl_media_cache",
                         "ymcl_action_execute",
                         "ymcl_session_get",
                         "ymcl_auth_password_login",

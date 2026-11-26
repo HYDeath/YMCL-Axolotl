@@ -16,3 +16,6 @@ export function playTimeParts(seconds: number): { value: number; unit: 'minutes'
 	if (safe < 3600) return { value: Math.floor(safe / 60), unit: 'minutes' }
 	return { value: Math.round((safe / 3600) * 10) / 10, unit: 'hours' }
 }
+
+/** Id of the sub-server chosen in the launch bar; the home shows that server's background. */
+export const YAOGUANG_SELECTED_SERVER: InjectionKey<Ref<string>> = Symbol('yaoguang-selected-server')

@@ -12,6 +12,7 @@ pub mod download_sources;
 pub mod events;
 pub mod interop;
 pub mod manifest;
+pub mod media;
 pub mod mip;
 pub mod p2p;
 pub mod registry;

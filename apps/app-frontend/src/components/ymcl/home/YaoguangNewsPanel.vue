@@ -230,10 +230,7 @@ function open(record: Record<string, unknown>) {
 
 <style scoped>
 .yg-news {
-	@apply flex min-h-0 flex-col rounded-2xl p-4 text-white backdrop-blur-xl;
-	border: 1px solid rgb(232 199 125 / 22%);
-	background: linear-gradient(160deg, rgb(20 22 52 / 72%), rgb(8 10 30 / 78%));
-	box-shadow: inset 0 1px 0 rgb(255 250 240 / 8%);
+	@apply flex min-h-0 flex-col rounded-xl border border-solid border-white/10 bg-black/50 p-4 text-white shadow-lg backdrop-blur-md;
 }
 .yg-news-tab {
 	@apply relative cursor-pointer border-0 bg-transparent px-2.5 pb-2 pt-1 text-sm text-white/60 transition-colors hover:text-white;
@@ -244,23 +241,23 @@ function open(record: Record<string, unknown>) {
 .yg-news-tab[aria-selected='true']::after {
 	content: '';
 	@apply absolute inset-x-2.5 bottom-0 h-0.5 rounded-full;
-	background: linear-gradient(90deg, transparent, #e8c77d, transparent);
+	background: #a855f7;
 }
 .yg-news-row {
 	@apply flex w-full min-w-0 cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2 py-2 text-left text-sm text-white/90 transition-colors disabled:cursor-default;
 }
 .yg-news-row:hover:not(:disabled) {
-	background: rgb(232 199 125 / 10%);
+	background: rgb(255 255 255 / 8%);
 	color: #fff;
 }
 .yg-news-tag {
 	@apply shrink-0 rounded px-1.5 py-0.5 text-[0.6875rem] font-medium;
-	color: var(--yg-tag, #e8c77d);
-	border: 1px solid color-mix(in srgb, var(--yg-tag, #e8c77d) 55%, transparent);
+	color: var(--yg-tag, #c084fc);
+	border: 1px solid color-mix(in srgb, var(--yg-tag, #c084fc) 55%, transparent);
 }
 .yg-news-tag--pinned {
-	color: #0b1517;
-	background: #e8c77d;
-	border-color: #e8c77d;
+	color: #fff;
+	background: #9333ea;
+	border-color: #a855f7;
 }
 </style>

@@ -110,7 +110,7 @@ const etaText = computed(() => {
 					aria-hidden="true"
 				/>
 				<span
-					class="relative flex items-center gap-2 text-lg font-bold tracking-[0.12em] [&_svg]:size-5"
+					class="relative z-[1] flex items-center gap-3 text-lg font-semibold tracking-wide [&_svg]:size-5"
 					:role="busy ? 'status' : undefined"
 					:aria-live="busy ? 'polite' : undefined"
 				>
@@ -137,59 +137,75 @@ const etaText = computed(() => {
 </template>
 
 <style scoped>
+/* Colours, shimmer and button shapes follow TwintailLauncher's GameButton / ActionBar (GPL-3.0). */
 .yg-dock {
-	--yg-tone-from: #f6dc9c;
-	--yg-tone-to: #c99a45;
-	--yg-tone-ink: #2a2112;
-	--yg-tone-glow: rgb(201 154 69 / 40%);
+	--yg-tone: #9333ea;
+	--yg-tone-hover: #7e22ce;
+	--yg-tone-border: #a855f7;
+	--yg-tone-shadow: rgb(88 28 135 / 35%);
 }
 .yg-dock[data-action='update'] {
-	--yg-tone-from: #4fa597;
-	--yg-tone-to: #2d6663;
-	--yg-tone-ink: #f2fbf9;
-	--yg-tone-glow: rgb(45 102 99 / 50%);
+	--yg-tone: #16a34a;
+	--yg-tone-hover: #15803d;
+	--yg-tone-border: #22c55e;
+	--yg-tone-shadow: rgb(20 83 45 / 35%);
 }
 .yg-dock[data-action='download'] {
-	--yg-tone-from: #7d86f2;
-	--yg-tone-to: #4b4fbf;
-	--yg-tone-ink: #f5f6ff;
-	--yg-tone-glow: rgb(91 99 220 / 45%);
+	--yg-tone: #2563eb;
+	--yg-tone-hover: #1d4ed8;
+	--yg-tone-border: #3b82f6;
+	--yg-tone-shadow: rgb(30 58 138 / 35%);
 }
 .yg-dock[data-action='retry'] {
-	--yg-tone-from: #f2ad63;
-	--yg-tone-to: #d0752e;
-	--yg-tone-ink: #2b1606;
-	--yg-tone-glow: rgb(208 117 46 / 40%);
+	--yg-tone: #d97706;
+	--yg-tone-hover: #b45309;
+	--yg-tone-border: #f59e0b;
+	--yg-tone-shadow: rgb(120 53 15 / 35%);
 }
 .yg-dock-main {
-	border-color: rgb(255 255 255 / 35%);
-	background: linear-gradient(180deg, var(--yg-tone-from), var(--yg-tone-to));
-	color: var(--yg-tone-ink);
-	box-shadow:
-		0 10px 28px var(--yg-tone-glow),
-		inset 0 1px 0 rgb(255 255 255 / 45%);
+	min-width: 15rem;
+	border-color: var(--yg-tone-border);
+	background: var(--yg-tone);
+	color: #fff;
+	box-shadow: 0 10px 15px -3px var(--yg-tone-shadow), 0 4px 6px -4px var(--yg-tone-shadow);
+	transition:
+		background-color 300ms ease-out,
+		box-shadow 300ms ease-out,
+		transform 300ms ease-out;
 }
 .yg-dock-main:hover:not(:disabled) {
-	filter: brightness(1.06);
+	background: var(--yg-tone-hover);
 }
 .yg-dock-main:disabled {
-	filter: saturate(0.45) brightness(0.8);
+	filter: brightness(0.75);
+}
+.yg-dock-main::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+	transform: translateX(-100%);
+	background: linear-gradient(90deg, transparent, rgb(255 255 255 / 20%), transparent);
+	animation: yg-shimmer 2s infinite;
 }
 .yg-dock[data-busy] .yg-dock-main {
 	cursor: progress;
 	filter: none;
-	border-color: rgb(232 199 125 / 35%);
-	background: rgb(12 14 36 / 80%);
-	color: #fff;
-	box-shadow: 0 10px 28px rgb(0 0 0 / 35%);
+	border-color: rgb(255 255 255 / 15%);
+	background: rgb(0 0 0 / 55%);
+	box-shadow: 0 10px 15px -3px rgb(0 0 0 / 30%);
 	backdrop-filter: blur(12px);
 }
+.yg-dock[data-busy] .yg-dock-main::after,
+.yg-dock-main:disabled::after {
+	animation: none;
+	opacity: 0;
+}
 .yg-dock[data-waiting] .yg-dock-main {
-	border-color: rgb(240 160 75 / 60%);
+	border-color: #f59e0b;
 }
 .yg-dock-fill {
-	background: linear-gradient(90deg, var(--yg-tone-to), var(--yg-tone-from));
-	opacity: 0.85;
+	background: var(--yg-tone);
 	transition: transform 400ms ease;
 }
 .yg-dock-fill[data-indeterminate] {
@@ -197,16 +213,24 @@ const etaText = computed(() => {
 	animation: yg-indeterminate 1.4s ease-in-out infinite;
 }
 .yg-dock-caption {
-	color: rgb(255 255 255 / 70%);
-	text-shadow: 0 1px 6px rgb(0 0 0 / 60%);
+	color: rgb(255 255 255 / 85%);
+	text-shadow: 0 1px 3px rgb(0 0 0 / 80%);
 }
 .yg-dock-secondary :deep(> *) {
-	@apply grid size-[3.25rem] place-items-center rounded-full border border-solid border-white/20 text-white/85 backdrop-blur-md transition-colors hover:text-white;
-	background-color: rgb(12 14 36 / 65%);
+	@apply grid size-[3.25rem] place-items-center rounded-full border border-solid border-white/20 text-white transition-colors;
+	background-color: var(--yg-tone);
+	box-shadow: 0 10px 15px -3px var(--yg-tone-shadow);
 }
 .yg-dock-secondary :deep(> *:hover) {
-	border-color: rgb(232 199 125 / 55%);
-	color: #e8c77d;
+	background-color: var(--yg-tone-hover);
+}
+.yg-dock[data-busy] .yg-dock-secondary :deep(> *) {
+	background-color: rgb(0 0 0 / 55%);
+}
+@keyframes yg-shimmer {
+	100% {
+		transform: translateX(100%);
+	}
 }
 @keyframes yg-indeterminate {
 	0% {
@@ -217,6 +241,7 @@ const etaText = computed(() => {
 	}
 }
 @media (prefers-reduced-motion: reduce) {
+	.yg-dock-main::after,
 	.yg-dock-fill[data-indeterminate] {
 		animation: none;
 	}

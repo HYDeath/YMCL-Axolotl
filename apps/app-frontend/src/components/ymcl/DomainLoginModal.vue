@@ -56,6 +56,8 @@ const oauthInFlight = ref(false)
 let attemptId = 0
 
 const domainName = computed(() => ymclStore.activeDomain?.display_name ?? '')
+/** The server's own domains speak in its name, without launcher or backend terms. */
+const branded = computed(() => ymclStore.isYaoguangDomain)
 const auth = computed(() => ymclStore.activeDomain?.capabilities?.auth)
 const authMethods = computed(() => auth.value?.methods ?? [])
 const hasOauth = computed(() =>
@@ -152,6 +154,18 @@ const messages = defineMessages({
 	externalTimeout: {
 		id: 'app.ymcl.domain-login.external.timeout',
 		defaultMessage: '第三方登录未完成或已超时，请重试。',
+	},
+	brandDescription: {
+		id: 'app.ymcl.domain-login.brand-description',
+		defaultMessage: '使用「{domain}」账号登录，登录后会自动进入你的游戏角色。',
+	},
+	brandUsernamePlaceholder: {
+		id: 'app.ymcl.domain-login.brand-username-placeholder',
+		defaultMessage: '账号或邮箱',
+	},
+	brandRegisterDescription: {
+		id: 'app.ymcl.domain-login.brand-register-description',
+		defaultMessage: '注册「{domain}」账号，注册后需完成邮箱验证才能登录。',
 	},
 	externalOnly: {
 		id: 'app.ymcl.domain-login.external.only',
@@ -445,10 +459,14 @@ defineExpose({ show })
 				<p class="m-0 text-secondary">
 					{{
 						mode === 'register'
-							? formatMessage(messages.registerDescription)
-							: hasPassword
-								? formatMessage(messages.description)
-								: formatMessage(messages.externalOnly)
+							? branded
+								? formatMessage(messages.brandRegisterDescription, { domain: domainName })
+								: formatMessage(messages.registerDescription)
+							: !hasPassword
+								? formatMessage(messages.externalOnly)
+								: branded
+									? formatMessage(messages.brandDescription, { domain: domainName })
+									: formatMessage(messages.description)
 					}}
 				</p>
 
@@ -485,7 +503,9 @@ defineExpose({ show })
 					<StyledInput
 						v-model="username"
 						:disabled="busy"
-						:placeholder="formatMessage(messages.usernamePlaceholder)"
+						:placeholder="
+							formatMessage(branded ? messages.brandUsernamePlaceholder : messages.usernamePlaceholder)
+						"
 						autocomplete="username"
 						wrapper-class="w-full"
 						@keyup.enter="mode === 'register' ? submitRegister() : submit()"

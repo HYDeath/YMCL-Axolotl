@@ -7,6 +7,12 @@ export interface DomainHomeSlide {
 	description: string
 }
 
+/** Background of one sub-server; a video plays over the image, which also serves as its poster. */
+export interface DomainHomeServerBackground {
+	image: string
+	video: string
+}
+
 export interface DomainHomeLanding {
 	enabled: boolean
 	title: string
@@ -17,6 +23,8 @@ export interface DomainHomeLanding {
 	overlay: number
 	focusSources: string[]
 	featuredServerId: string
+	/** Per sub-server backgrounds keyed by server id (admin home settings). */
+	serverBackgrounds: Record<string, DomainHomeServerBackground>
 	music: {
 		url: string
 		title: string
@@ -60,6 +68,18 @@ export function isDomainHomeMediaUrl(value: string): boolean {
 	}
 }
 
+function normalizeServerBackgrounds(value: unknown): Record<string, DomainHomeServerBackground> {
+	const result: Record<string, DomainHomeServerBackground> = {}
+	for (const [serverId, raw] of Object.entries(record(value))) {
+		const entry = record(raw)
+		const id = serverId.trim()
+		const image = isDomainHomeMediaUrl(text(entry.image)) ? text(entry.image) : ''
+		const video = isDomainHomeMediaUrl(text(entry.video)) ? text(entry.video) : ''
+		if (id && (image || video)) result[id] = { image, video }
+	}
+	return result
+}
+
 /** Normalize untrusted manifest data, including bounds used by timers and audio.volume. */
 export function normalizeDomainHomeLanding(value: unknown): DomainHomeLanding {
 	const source = record(value)
@@ -94,6 +114,7 @@ export function normalizeDomainHomeLanding(value: unknown): DomainHomeLanding {
 			? [...new Set(source.focusSources.map(text).filter(Boolean))]
 			: [],
 		featuredServerId: text(source.featuredServerId),
+		serverBackgrounds: normalizeServerBackgrounds(source.serverBackgrounds),
 		music: {
 			url: isDomainHomeMediaUrl(text(music.url)) ? text(music.url) : '',
 			title: text(music.title),

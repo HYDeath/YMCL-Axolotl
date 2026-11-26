@@ -35,11 +35,9 @@ import { showInstanceInFolder } from '@/helpers/utils'
 import {
 	ymcl,
 	ymclErrorMessage,
-	type YmclExternalProvider,
 	type YmclJoinPreview,
 	type YmclUpdateCheck,
 } from '@/helpers/ymcl'
-import { type ExternalProviderKind, externalProviderKind, externalProviderLabel } from '@/helpers/ymcl-external'
 import { injectDownloadManager } from '@/providers/download-manager'
 import { useYmclStore } from '@/store/ymcl'
 
@@ -47,9 +45,7 @@ import { domainHomeTransferProgress } from './domain-home-transfer'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
 import YaoguangLaunchDock from './YaoguangLaunchDock.vue'
-import ExternalProviderIcon from '../ExternalProviderIcon.vue'
-
-import { YAOGUANG_PLAY_STATS } from './yaoguang-home'
+import { YAOGUANG_PLAY_STATS, YAOGUANG_SELECTED_SERVER } from './yaoguang-home'
 import YaoguangServerChip from './YaoguangServerChip.vue'
 
 const props = defineProps<{ featuredServerId: string; preview?: boolean }>()
@@ -112,14 +108,6 @@ let disposed = false
 const messages = defineMessages({
 	title: { id: 'app.ymcl.landing.quick-play', defaultMessage: 'Quick play' },
 	signIn: { id: 'app.ymcl.yaoguang.dock.sign-in', defaultMessage: 'Sign in to play' },
-	signInChip: {
-		id: 'app.ymcl.yaoguang.dock.sign-in-chip',
-		defaultMessage: 'Sign in to choose a server',
-	},
-	signInWith: {
-		id: 'app.ymcl.yaoguang.dock.sign-in-with',
-		defaultMessage: 'Sign in with {provider}',
-	},
 	signInCaption: {
 		id: 'app.ymcl.yaoguang.dock.sign-in-caption',
 		defaultMessage: 'Sign in with your website account to download the pack and join',
@@ -264,6 +252,10 @@ const instanceId = computed(
 		(localChoice.value.startsWith('instance:') ? localChoice.value.slice(9) : ''),
 )
 const playStats = inject(YAOGUANG_PLAY_STATS, null)
+const selectedServer = inject(YAOGUANG_SELECTED_SERVER, null)
+watchEffect(() => {
+	if (selectedServer) selectedServer.value = server.value?.serverId ?? ''
+})
 watchEffect(() => {
 	if (!playStats) return
 	const instance = instanceId.value
@@ -276,39 +268,6 @@ watchEffect(() => {
 			}
 		: null
 })
-/** Third-party sign-in shortcuts on the signed-out 瑶光天工 home (QQ, Microsoft, …). */
-const signInProviders = ref<
-	{
-		key: string
-		code: string
-		type?: string
-		kind: ExternalProviderKind
-		label: string
-		icon: string | null
-	}[]
->([])
-watch(
-	() => [yaoguang.value && store.loginRequired, store.activeDomainId] as const,
-	async ([needed, domainId]) => {
-		signInProviders.value = []
-		if (!needed || props.preview) return
-		const providers: YmclExternalProvider[] = await ymcl
-			.externalProviders(domainId)
-			.catch(() => [])
-		if (domainId !== store.activeDomainId) return
-		signInProviders.value = providers.flatMap((provider) =>
-			(provider.types?.length ? provider.types : [undefined]).map((type) => ({
-				key: type ? `${provider.code}:${type}` : provider.code,
-				code: provider.code,
-				type,
-				kind: externalProviderKind(provider.code, type),
-				label: externalProviderLabel(provider.code, type, provider.name),
-				icon: provider.icon ?? null,
-			})),
-		)
-	},
-	{ immediate: true },
-)
 
 const needsUpdate = computed(
 	() =>
@@ -667,18 +626,6 @@ onUnmounted(() => {
 		:aria-label="formatMessage(messages.title)"
 	>
 		<template v-if="yaoguang && store.loginRequired">
-			<YaoguangServerChip
-				class="yg-launch-chip"
-				:servers="[]"
-				selected-id=""
-				:placeholder="{
-					title: store.activeDomain?.display_name ?? '',
-					subtitle: formatMessage(messages.signInChip),
-					logo: store.activeDomain?.logo_url,
-				}"
-				:disabled="props.preview"
-				@activate="store.requireLogin(true)"
-			/>
 			<YaoguangLaunchDock
 				:label="formatMessage(messages.signIn)"
 				action="launch"
@@ -687,20 +634,6 @@ onUnmounted(() => {
 				@activate="store.requireLogin(true)"
 			>
 				<template #icon><LogInIcon /></template>
-				<template v-if="signInProviders.length" #secondary>
-					<button
-						v-for="provider in signInProviders"
-						:key="provider.key"
-						type="button"
-						class="yg-provider"
-						:data-provider="provider.kind"
-						:aria-label="formatMessage(messages.signInWith, { provider: provider.label })"
-						:title="formatMessage(messages.signInWith, { provider: provider.label })"
-						@click="store.requireLogin(true, { code: provider.code, type: provider.type })"
-					>
-						<ExternalProviderIcon :kind="provider.kind" :icon="provider.icon" class="text-xl" />
-					</button>
-				</template>
 			</YaoguangLaunchDock>
 		</template>
 		<template v-else-if="server">
@@ -1016,14 +949,6 @@ onUnmounted(() => {
 	grid-column: 2;
 	justify-self: end;
 	text-align: right;
-}
-.yg-launch-bar :deep(.yg-provider[data-provider='qq']) {
-	border-color: rgb(18 183 245 / 70%);
-	background-color: rgb(18 183 245 / 85%);
-	color: #fff;
-}
-.yg-launch-bar :deep(.yg-provider[data-provider='microsoft']) {
-	background-color: rgb(32 32 32 / 85%);
 }
 .yg-launch-bar > .yg-launch-chip {
 	grid-column: 1;

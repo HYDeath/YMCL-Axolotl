@@ -30,6 +30,7 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_manifest_get,
             ymcl_manifest_refresh,
             ymcl_data_fetch,
+            ymcl_media_cache,
             ymcl_action_execute,
             ymcl_session_get,
             ymcl_auth_password_login,
@@ -480,6 +481,16 @@ pub async fn ymcl_data_fetch(
         theseus::ymcl::data::fetch_data(&provider_code, &source_code, query)
             .await?,
     )
+}
+
+// Local copy of a domain home image or video (downloaded once, then served from disk)
+// invoke('plugin:ymcl|ymcl_media_cache', { url })
+#[tauri::command]
+pub async fn ymcl_media_cache(url: String) -> Result<String> {
+    Ok(theseus::ymcl::media::cache_media(&url)
+        .await?
+        .to_string_lossy()
+        .to_string())
 }
 
 // Execute a YAP server:* action against the active domain's adapter

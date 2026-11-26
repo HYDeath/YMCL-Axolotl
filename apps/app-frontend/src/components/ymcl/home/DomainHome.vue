@@ -11,9 +11,9 @@ import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, provide, ref } from 'vue'
 
 import yaoguangBackground from '@/assets/yaoguang/home-background.webp'
-import yaoguangLogo from '@/assets/yaoguang/logo.png'
 import DomainImg from '@/components/ymcl/DomainImg.vue'
 import { YAOGUANG_DEFAULT_FOCUS_SOURCES } from '@/helpers/yaoguang-domain'
+import { useCachedMedia } from '@/composables/use-cached-media'
 import { resolveDomainImageUrl } from '@/helpers/ymcl-domain-image'
 import { useYmclStore } from '@/store/ymcl'
 
@@ -27,7 +27,11 @@ import DomainHomeLaunch from './DomainHomeLaunch.vue'
 import DomainHomeMusic from './DomainHomeMusic.vue'
 import DomainHomeProfile from './DomainHomeProfile.vue'
 import YaoguangNewsPanel from './YaoguangNewsPanel.vue'
-import { YAOGUANG_PLAY_STATS, type YaoguangPlayStats } from './yaoguang-home'
+import {
+	YAOGUANG_PLAY_STATS,
+	YAOGUANG_SELECTED_SERVER,
+	type YaoguangPlayStats,
+} from './yaoguang-home'
 import YaoguangQuickRail from './YaoguangQuickRail.vue'
 import YaoguangStatChips from './YaoguangStatChips.vue'
 import { releaseDomainHomeVideo, useDomainHomeCarousel } from './use-domain-home-carousel'
@@ -47,6 +51,8 @@ const config = computed(() => normalizeDomainHomeLanding(props.config))
 const yaoguang = computed(() => store.isYaoguangDomain)
 const playStats = ref<YaoguangPlayStats | null>(null)
 provide(YAOGUANG_PLAY_STATS, playStats)
+const selectedServerId = ref('')
+provide(YAOGUANG_SELECTED_SERVER, selectedServerId)
 const focusSources = computed(() => {
 	if (config.value.focusSources.length || !yaoguang.value) return config.value.focusSources
 	const declared = new Set(store.manifest?.data_sources.map((source) => source.id) ?? [])
@@ -69,6 +75,17 @@ const hovering = ref(false)
 const focusWithin = ref(false)
 const visibility = useDocumentVisibility()
 const reducedMotion = usePreferredReducedMotion()
+const serverBackground = computed(() =>
+	yaoguang.value ? (config.value.serverBackgrounds[selectedServerId.value] ?? null) : null,
+)
+const serverImage = useCachedMedia(() =>
+	resolveDomainImageUrl(serverBackground.value?.image, store.activeDomain?.origin),
+)
+const serverVideo = useCachedMedia(() =>
+	reducedMotion.value === 'reduce'
+		? null
+		: resolveDomainImageUrl(serverBackground.value?.video, store.activeDomain?.origin),
+)
 const video = ref<HTMLVideoElement>()
 const {
 	index: slideIndex,
@@ -132,35 +149,59 @@ function onFocusOut(event: FocusEvent) {
 		:style="{ '--domain-home-overlay': config.overlay / 100 }"
 	>
 		<div class="domain-home-scenery" aria-hidden="true">
-			<DomainImg
-				v-for="(slide, index) in slides"
-				:key="`${slide.id}:${slide.image}`"
-				:src="slide.image"
-				alt=""
-				class="domain-home-background"
-				:class="{ 'is-current': index === slideIndex }"
-			/>
-			<Transition
-				name="domain-home-video"
-				@before-leave="(element) => (element as HTMLVideoElement).pause()"
-				@after-leave="(element) => releaseDomainHomeVideo(element as HTMLVideoElement)"
-			>
-				<video
-					v-if="videoSource"
-					ref="video"
-					:key="`${currentSlide?.id}:${videoSource}`"
-					:src="videoSource"
-					:loop="loopVideo"
-					muted
-					playsinline
-					preload="metadata"
-					class="domain-home-background is-current"
-					@ended="onVideoEnded"
-					@error="onVideoError"
-				/>
+			<Transition name="yg-server-bg">
+				<div v-if="serverBackground" :key="selectedServerId" class="yg-server-bg">
+					<img
+						v-if="serverImage"
+						:src="serverImage"
+						alt=""
+						class="domain-home-background yg-art is-current"
+					/>
+					<video
+						v-if="serverVideo"
+						:key="serverVideo"
+						:src="serverVideo"
+						:poster="serverImage ?? undefined"
+						autoplay
+						loop
+						muted
+						playsinline
+						preload="auto"
+						class="domain-home-background yg-art is-current"
+					/>
+				</div>
 			</Transition>
+			<template v-if="!serverBackground">
+				<DomainImg
+					v-for="(slide, index) in slides"
+					:key="`${slide.id}:${slide.image}`"
+					:src="slide.image"
+					alt=""
+					class="domain-home-background"
+					:class="{ 'is-current': index === slideIndex }"
+				/>
+				<Transition
+					name="domain-home-video"
+					@before-leave="(element) => (element as HTMLVideoElement).pause()"
+					@after-leave="(element) => releaseDomainHomeVideo(element as HTMLVideoElement)"
+				>
+					<video
+						v-if="videoSource"
+						ref="video"
+						:key="`${currentSlide?.id}:${videoSource}`"
+						:src="videoSource"
+						:loop="loopVideo"
+						muted
+						playsinline
+						preload="metadata"
+						class="domain-home-background is-current"
+						@ended="onVideoEnded"
+						@error="onVideoError"
+					/>
+				</Transition>
+			</template>
 			<img
-				v-if="yaoguang && !slides.length"
+				v-if="yaoguang && !slides.length && !serverBackground"
 				:src="yaoguangBackground"
 				alt=""
 				class="domain-home-background yg-art is-current"
@@ -177,7 +218,7 @@ function onFocusOut(event: FocusEvent) {
 					><span>{{ formatMessage(messages.home) }}</span>
 				</div>
 			</div>
-			<div v-if="yaoguang" class="ml-auto flex min-w-0 items-center gap-3">
+			<div v-if="yaoguang" class="yg-slide-in-right ml-auto flex min-w-0 items-center gap-3">
 				<YaoguangQuickRail v-if="!preview" />
 				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
 				<YaoguangStatChips v-if="!store.loginRequired" :stats="playStats" />
@@ -192,10 +233,6 @@ function onFocusOut(event: FocusEvent) {
 			<div
 				class="domain-home-intro min-w-0 self-start pt-[clamp(1rem,15vh,10rem)] max-[900px]:pt-0"
 			>
-				<DomainImg v-if="yaoguang" :src="domainLogo" alt="" class="yg-hero-logo"
-					><template #fallback
-						><img :src="yaoguangLogo" :alt="domainName" class="yg-hero-logo" /></template
-				></DomainImg>
 				<p v-if="!yaoguang" class="domain-home-eyebrow">
 					{{
 						playerName
@@ -564,6 +601,42 @@ function onFocusOut(event: FocusEvent) {
 	border-color: rgb(232 199 125 / 55%);
 	color: var(--yg-gold);
 }
+.domain-home--yaoguang .domain-home-footer {
+	animation: yg-slide-up 420ms 200ms ease-out both;
+}
+.yg-slide-in-right {
+	animation: yg-slide-in-right 420ms 120ms ease-out both;
+}
+@keyframes yg-slide-up {
+	from {
+		opacity: 0;
+		transform: translateY(20px);
+	}
+}
+@keyframes yg-slide-in-right {
+	from {
+		opacity: 0;
+		transform: translateX(20px);
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.domain-home--yaoguang .domain-home-footer,
+	.yg-slide-in-right {
+		animation: none;
+	}
+}
+.yg-server-bg {
+	position: absolute;
+	inset: 0;
+}
+.yg-server-bg-enter-active,
+.yg-server-bg-leave-active {
+	transition: opacity 600ms ease;
+}
+.yg-server-bg-enter-from,
+.yg-server-bg-leave-to {
+	opacity: 0;
+}
 .domain-home--yaoguang .yg-art {
 	object-position: 30% center;
 }
@@ -573,14 +646,6 @@ function onFocusOut(event: FocusEvent) {
 	justify-items: end;
 	gap: 1rem;
 	min-height: 0;
-}
-.yg-hero-logo {
-	display: block;
-	width: auto;
-	height: clamp(6rem, 19vh, 10rem);
-	margin: 0 -0.5rem 0.25rem auto;
-	object-fit: contain;
-	filter: drop-shadow(0 4px 24px rgb(0 0 0 / 45%));
 }
 .domain-home--yaoguang .domain-home-intro {
 	padding-top: 0;
@@ -595,15 +660,16 @@ function onFocusOut(event: FocusEvent) {
 	margin-left: auto;
 }
 .domain-home--yaoguang :deep(.yg-home-profile) {
-	border-color: rgb(255 255 255 / 14%);
-	border-radius: 1rem;
-	background: rgb(12 14 36 / 62%);
+	border-color: rgb(255 255 255 / 10%);
+	border-radius: 0.75rem;
+	background: rgb(0 0 0 / 50%);
 	padding: 0.375rem 0.75rem 0.375rem 0.375rem;
+	box-shadow: 0 10px 15px -3px rgb(0 0 0 / 25%);
 	backdrop-filter: blur(12px);
 }
 .domain-home--yaoguang :deep(.yg-home-profile:hover:not(:disabled)) {
-	border-color: rgb(232 199 125 / 50%);
-	background: rgb(12 14 36 / 75%);
+	border-color: rgb(255 255 255 / 25%);
+	background: rgb(0 0 0 / 60%);
 }
 .domain-home--yaoguang .yg-home-news {
 	align-self: end;

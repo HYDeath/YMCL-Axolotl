@@ -184,6 +184,10 @@ const messages = defineMessages({
 		defaultMessage:
 			'Please sign into your Minecraft account to use the skin management features of YMCL (YuDream Launcher).',
 	},
+	signInDescriptionDomain: {
+		id: 'app.skins.sign-in.description-domain',
+		defaultMessage: 'Sign in to {domain} to manage your skins.',
+	},
 	signInButton: {
 		id: 'app.skins.sign-in.button',
 		defaultMessage: 'Sign In',
@@ -1256,7 +1260,13 @@ await loadSkins()
 					{{ formatMessage(messages.signInTitle) }}
 				</h1>
 				<p class="text-lg m-0">
-					{{ formatMessage(messages.signInDescription) }}
+					{{
+						ymclStore.isYaoguangDomain
+							? formatMessage(messages.signInDescriptionDomain, {
+									domain: ymclStore.activeDomain?.display_name ?? '',
+								})
+							: formatMessage(messages.signInDescription)
+					}}
 				</p>
 				<ButtonStyled
 					v-if="!offline"

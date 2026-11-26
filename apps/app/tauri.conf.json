@@ -99,6 +99,9 @@
 				"scope": [
 					"$APPDATA/backgrounds/*",
 					"$APPDATA/caches/icons/*",
+					"$APPDATA/caches/ymcl-media/*",
+					"$APPCONFIG/caches/ymcl-media/*",
+					"$CONFIG/caches/ymcl-media/*",
 					"$APPCONFIG/caches/icons/*",
 					"$CONFIG/caches/icons/*",
 					"$APPDATA/profiles/*/saves/*/icon.png",

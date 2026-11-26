@@ -99,22 +99,15 @@ function statusLine(row: DomainServerRow): string {
 	@apply max-h-72 flex-col overflow-y-auto overflow-x-hidden pb-0;
 }
 .yg-servers--vertical .yg-server {
-	@apply min-w-0 max-w-none flex-none;
-}
-.yg-server {
-	@apply flex min-w-[11.5rem] max-w-[15rem] flex-1 cursor-pointer items-center gap-2.5 rounded-xl border border-solid px-3 py-2.5 text-white backdrop-blur-md transition-colors disabled:cursor-not-allowed disabled:opacity-60;
-	border-color: rgb(232 199 125 / 18%);
-	background: rgb(11 21 23 / 55%);
+	@apply flex min-w-[11.5rem] max-w-[15rem] flex-1 cursor-pointer items-center gap-2.5 rounded-lg border border-solid border-transparent px-3 py-2.5 text-white transition-colors disabled:cursor-not-allowed disabled:opacity-60;
+	background: rgb(255 255 255 / 4%);
 }
 .yg-server:hover:not(:disabled) {
-	border-color: rgb(232 199 125 / 45%);
+	background: rgb(255 255 255 / 9%);
 }
 .yg-server[aria-checked='true'] {
-	border-color: rgb(232 199 125 / 75%);
-	background: linear-gradient(135deg, rgb(45 102 99 / 75%), rgb(11 21 23 / 70%));
-	box-shadow:
-		inset 0 1px 0 rgb(255 250 240 / 12%),
-		0 0 18px rgb(232 199 125 / 18%);
+	border-color: rgb(168 85 247 / 45%);
+	background: rgb(147 51 234 / 22%);
 }
 .yg-server:focus-visible {
 	@apply outline outline-2 outline-offset-2 outline-white;
@@ -124,7 +117,7 @@ function statusLine(row: DomainServerRow): string {
 	background: rgb(255 255 255 / 8%);
 }
 .yg-server-badge--update {
-	color: #0b1517;
-	background: #e8c77d;
+	color: #c084fc;
+	background: rgb(168 85 247 / 15%);
 }
 </style>

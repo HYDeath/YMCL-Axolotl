@@ -8734,6 +8734,9 @@
 	"app.skins.sign-in.description": {
 		"message": "请登录您的 Minecraft 账号，以便使用 YMCL (YuDream Launcher) 的皮肤管理功能。"
 	},
+	"app.skins.sign-in.description-domain": {
+		"message": "请先登录「{domain}」，即可管理你的皮肤。"
+	},
 	"app.skins.sign-in.title": {
 		"message": "请登录"
 	},
