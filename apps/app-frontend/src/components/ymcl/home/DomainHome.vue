@@ -7,7 +7,7 @@ import {
 	PlayIcon,
 } from '@modrinth/assets'
 import { defineMessages, useVIntl } from '@modrinth/ui'
-import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
+import { useDocumentVisibility, useElementSize, usePreferredReducedMotion } from '@vueuse/core'
 import { computed, provide, ref } from 'vue'
 
 import yaoguangBackground from '@/assets/yaoguang/home-background.webp'
@@ -28,6 +28,7 @@ import DomainHomeMusic from './DomainHomeMusic.vue'
 import DomainHomeProfile from './DomainHomeProfile.vue'
 import YaoguangNewsPanel from './YaoguangNewsPanel.vue'
 import {
+	yaoguangUiScale,
 	YAOGUANG_PLAY_STATS,
 	YAOGUANG_SELECTED_SERVER,
 	type YaoguangPlayStats,
@@ -52,6 +53,12 @@ const yaoguang = computed(() => store.isYaoguangDomain)
 const playStats = ref<YaoguangPlayStats | null>(null)
 provide(YAOGUANG_PLAY_STATS, playStats)
 const selectedServerId = ref('')
+const root = ref<HTMLElement>()
+const { width: rootWidth, height: rootHeight } = useElementSize(root)
+/** Overlay scale so the 瑶光天工 home keeps its proportions in large and fullscreen windows. */
+const uiScale = computed(() =>
+	yaoguang.value ? yaoguangUiScale(rootWidth.value, rootHeight.value) : 1,
+)
 provide(YAOGUANG_SELECTED_SERVER, selectedServerId)
 const focusSources = computed(() => {
 	if (config.value.focusSources.length || !yaoguang.value) return config.value.focusSources
@@ -140,13 +147,14 @@ function onFocusOut(event: FocusEvent) {
 
 <template>
 	<section
+		ref="root"
 		class="domain-home min-h-full gap-[clamp(1rem,3vh,2rem)] overflow-hidden"
 		:class="{
 			'domain-home-preview': preview,
 			'domain-home-inactive': !active,
 			'domain-home--yaoguang': yaoguang,
 		}"
-		:style="{ '--domain-home-overlay': config.overlay / 100 }"
+		:style="{ '--domain-home-overlay': config.overlay / 100, '--yg-ui-scale': uiScale }"
 	>
 		<div class="domain-home-scenery" aria-hidden="true">
 			<Transition name="yg-server-bg">
@@ -624,6 +632,11 @@ function onFocusOut(event: FocusEvent) {
 	.yg-slide-in-right {
 		animation: none;
 	}
+}
+.domain-home--yaoguang > .domain-home-header,
+.domain-home--yaoguang > .domain-home-main,
+.domain-home--yaoguang > .domain-home-footer {
+	zoom: var(--yg-ui-scale, 1);
 }
 .yg-server-bg {
 	position: absolute;

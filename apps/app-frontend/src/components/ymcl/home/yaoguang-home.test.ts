@@ -18,3 +18,13 @@ test('play time is shown in hours with one decimal from an hour on', () => {
 test('negative values are treated as zero', () => {
 	assert.deepEqual(playTimeParts(-5), { value: 0, unit: 'minutes' })
 })
+
+test('overlay scale grows with the window, never below 1 and at most 1.75', async () => {
+	const { yaoguangUiScale } = await import('./yaoguang-home.ts')
+	assert.equal(yaoguangUiScale(1216, 752), 1)
+	assert.equal(yaoguangUiScale(1000, 700), 1)
+	assert.equal(yaoguangUiScale(2000, 1255), 1.645)
+	assert.equal(yaoguangUiScale(2432, 900), 1.197)
+	assert.equal(yaoguangUiScale(5120, 2880), 1.75)
+	assert.equal(yaoguangUiScale(0, 0), 1)
+})
