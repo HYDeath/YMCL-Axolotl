@@ -161,6 +161,10 @@ struct PendingYggdrasilLogin {
     access_token: String,
     client_token: String,
     profiles: Vec<YggdrasilProfile>,
+    /// Profile the service already bound to `access_token`, if any. Some
+    /// services (ours included) pre-select the first role even when the
+    /// account owns several; the player must still be able to pick.
+    bound_profile: Option<YggdrasilProfile>,
 }
 
 pub async fn begin_yggdrasil_login(
@@ -198,7 +202,11 @@ pub async fn begin_yggdrasil_login(
     )
     .await?;
 
-    if let Some(profile) = response.selected_profile {
+    if let Some(profile) = response
+        .selected_profile
+        .clone()
+        .filter(|_| response.available_profiles.len() <= 1)
+    {
         let credentials = create_credentials(
             profile,
             response.access_token,
@@ -259,6 +267,7 @@ pub async fn begin_yggdrasil_login(
             access_token: response.access_token,
             client_token: response.client_token,
             profiles: response.available_profiles,
+            bound_profile: response.selected_profile,
         },
     );
 
@@ -299,24 +308,45 @@ pub async fn finish_yggdrasil_login(
             )
             .as_error()
         })?;
-    let refreshed = refresh_selected_profile(
-        &login.api_root,
-        &login.access_token,
-        &login.client_token,
-        &profile,
-    )
-    .await?;
-    let selected_profile = refreshed.selected_profile.ok_or_else(|| {
-        ErrorKind::OtherError(
-            "The Yggdrasil service did not select the requested profile"
-                .to_string(),
-        )
-        .as_error()
-    })?;
+    let (selected_profile, access_token, client_token) = match login
+        .bound_profile
+        .filter(|bound| bound.id == profile.id)
+    {
+        Some(bound) => (bound, login.access_token, login.client_token),
+        None => {
+            let refreshed = refresh_selected_profile(
+                &login.api_root,
+                &login.access_token,
+                &login.client_token,
+                &profile,
+            )
+            .await?;
+            let selected_profile =
+                refreshed.selected_profile.ok_or_else(|| {
+                    ErrorKind::OtherError(
+                        "The Yggdrasil service did not select the requested profile"
+                            .to_string(),
+                    )
+                    .as_error()
+                })?;
+            if selected_profile.id != profile.id {
+                return Err(ErrorKind::OtherError(
+                    "The Yggdrasil service selected a different profile than requested"
+                        .to_string(),
+                )
+                .as_error());
+            }
+            (
+                selected_profile,
+                refreshed.access_token,
+                refreshed.client_token,
+            )
+        }
+    };
     let credentials = create_credentials(
         selected_profile,
-        refreshed.access_token,
-        refreshed.client_token,
+        access_token,
+        client_token,
         YggdrasilMetadata {
             api_root: login.api_root,
             server_name: login.server_name,
@@ -371,25 +401,54 @@ pub async fn refresh_yggdrasil_credentials(
         return Err(response_error(response).await);
     }
 
-    let refreshed = refresh_selected_profile(
+    let refreshed = match refresh_bound_token(
         &account.api_root,
         &credentials.access_token,
         &account.client_token,
-        &YggdrasilProfile {
-            id: credentials.offline_profile.id,
-            name: credentials.offline_profile.name.clone(),
-        },
     )
-    .await?;
+    .await
+    {
+        Ok(refreshed) => refreshed,
+        Err(error) => {
+            let Some(reissued) = crate::api::ymcl::auth::reissue_ygg_session(
+                &account.api_root,
+                credentials.offline_profile.id,
+            )
+            .await
+            else {
+                return Err(error);
+            };
+            tracing::info!(
+                "Re-issued the expired Yggdrasil session for {} from the domain login",
+                account.server_name
+            );
+            credentials.access_token = reissued.access_token;
+            credentials.offline_profile.name = reissued.offline_profile.name;
+            if let (Some(account), Some(reissued)) =
+                (credentials.yggdrasil.as_mut(), reissued.yggdrasil)
+            {
+                account.client_token = reissued.client_token;
+            }
+            credentials.expires = Utc::now() + Duration::minutes(5);
+            credentials.upsert(exec).await?;
+            return Ok(());
+        }
+    };
     let profile = refreshed.selected_profile.ok_or_else(|| {
         ErrorKind::OtherError(
             "The Yggdrasil service rejected the selected profile".to_string(),
         )
         .as_error()
     })?;
+    if profile.id != credentials.offline_profile.id {
+        return Err(ErrorKind::OtherError(
+            "The Yggdrasil service refreshed the session for a different profile"
+                .to_string(),
+        )
+        .as_error());
+    }
 
     credentials.access_token = refreshed.access_token;
-    credentials.offline_profile.id = profile.id;
     credentials.offline_profile.name = profile.name;
     if let Some(account) = credentials.yggdrasil.as_mut() {
         account.client_token = refreshed.client_token;
@@ -397,6 +456,26 @@ pub async fn refresh_yggdrasil_credentials(
     credentials.expires = Utc::now() + Duration::minutes(5);
     credentials.upsert(exec).await?;
     Ok(())
+}
+
+/// Refreshes a token that is already bound to a profile. `selectedProfile`
+/// is deliberately left out: the protocol only allows it for unbound tokens,
+/// and strict services reject it otherwise.
+async fn refresh_bound_token(
+    api_root: &str,
+    access_token: &str,
+    client_token: &str,
+) -> crate::Result<RefreshResponse> {
+    post_json(
+        api_root,
+        "refresh",
+        json!({
+            "accessToken": access_token,
+            "clientToken": client_token,
+            "requestUser": true,
+        }),
+    )
+    .await
 }
 
 pub async fn fetch_yggdrasil_profile(
@@ -516,6 +595,70 @@ pub async fn fetch_yggdrasil_metadata(
         server_name,
         raw,
     })
+}
+
+fn metadata_cache_path(
+    cache_dir: &std::path::Path,
+    api_root: &str,
+) -> std::path::PathBuf {
+    cache_dir.join(format!("{}.json", sha1_smol::Sha1::from(api_root).digest()))
+}
+
+/// Fetches the metadata handed to authlib-injector at launch, remembering the
+/// last good copy in `cache_dir`.
+///
+/// When the skin site cannot be reached the cached copy is used instead, so
+/// the game still starts: the server then cannot verify the session and falls
+/// back to the game password, which is the intended degraded behaviour.
+pub async fn fetch_yggdrasil_metadata_for_launch(
+    api_root: &str,
+    cache_dir: &std::path::Path,
+) -> crate::Result<YggdrasilMetadata> {
+    let normalized = normalize_api_root(api_root)?;
+    let cache_path = metadata_cache_path(cache_dir, &normalized);
+    match fetch_yggdrasil_metadata(&normalized).await {
+        Ok(metadata) => {
+            if let Err(error) = crate::util::io::create_dir_all(cache_dir).await
+            {
+                tracing::warn!(
+                    "Unable to create the Yggdrasil metadata cache: {error}"
+                );
+            } else if let Err(error) =
+                crate::util::io::write(&cache_path, metadata.raw.as_bytes())
+                    .await
+            {
+                tracing::warn!(
+                    "Unable to cache Yggdrasil metadata for {normalized}: {error}"
+                );
+            }
+            Ok(metadata)
+        }
+        Err(error) => {
+            let cached = crate::util::io::read(&cache_path)
+                .await
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .filter(|raw| {
+                    serde_json::from_str::<serde_json::Value>(raw).is_ok()
+                });
+            let Some(raw) = cached else {
+                return Err(error);
+            };
+            tracing::warn!(
+                "Yggdrasil metadata for {normalized} is unavailable ({error}); launching with the cached copy"
+            );
+            let server_name = serde_json::from_str::<MetadataDocument>(&raw)
+                .ok()
+                .and_then(|document| document.meta.server_name)
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| normalized.clone());
+            Ok(YggdrasilMetadata {
+                api_root: normalized,
+                server_name,
+                raw,
+            })
+        }
+    }
 }
 
 pub fn normalize_api_root(api_root: &str) -> crate::Result<String> {
@@ -703,6 +846,32 @@ mod tests {
         assert!(decode_session_skin(profile_id, &missing).unwrap().is_none());
         assert!(decode_session_skin(profile_id, "not-base64").is_err());
         assert!(decode_session_skin(profile_id, &invalid_url).is_err());
+    }
+
+    #[tokio::test]
+    async fn launch_metadata_falls_back_to_the_cached_copy() {
+        let cache = tempfile::tempdir().unwrap();
+        let api_root = "http://127.0.0.1:9/api/plugins/authlib-injector";
+        assert!(
+            fetch_yggdrasil_metadata_for_launch(api_root, cache.path())
+                .await
+                .is_err(),
+            "without a cached copy an unreachable site must fail the launch"
+        );
+
+        let raw =
+            r#"{"meta":{"serverName":"Test Site"},"signaturePublickey":"key"}"#;
+        std::fs::write(metadata_cache_path(cache.path(), api_root), raw)
+            .unwrap();
+        let metadata = fetch_yggdrasil_metadata_for_launch(
+            &format!("{api_root}/"),
+            cache.path(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(metadata.api_root, api_root);
+        assert_eq!(metadata.server_name, "Test Site");
+        assert_eq!(metadata.raw, raw);
     }
 
     #[tokio::test]

@@ -957,6 +957,89 @@ pub async fn ygg_exchange(
     domain_id: &str,
     profile_name: Option<&str>,
 ) -> crate::Result<YmclYggExchange> {
+    let state = State::get().await?;
+    let exchange = exchange_ygg_session(domain_id, profile_name).await?;
+    exchange.credentials.upsert(&state.pool).await?;
+    Ok(exchange)
+}
+
+/// Re-issues the Yggdrasil session of an account whose token the skin site no
+/// longer accepts, using the login session of the joined domain that serves
+/// `api_root`. The site never refreshes an expired token, so without this a
+/// domain account would stop launching once its token expires.
+///
+/// Returns `None` when no joined domain with a live session serves this root
+/// or the profile is no longer owned by the signed-in user. Nothing is stored.
+pub async fn reissue_ygg_session(
+    api_root: &str,
+    profile_id: uuid::Uuid,
+) -> Option<crate::state::Credentials> {
+    let state = State::get().await.ok()?;
+    let domains: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, origin FROM ymcl_domains")
+            .fetch_all(&state.pool)
+            .await
+            .ok()?;
+    let wanted_root = api_root.trim_end_matches('/');
+    for (domain_id, origin) in domains {
+        if domain_id == super::registry::PERSONAL_DOMAIN_ID {
+            continue;
+        }
+        let Ok(endpoints) = super::yggroot::ygg_endpoints(&origin).await else {
+            continue;
+        };
+        if endpoints.yggdrasil_root.trim_end_matches('/') != wanted_root {
+            continue;
+        }
+        if !matches!(ensure_session(&domain_id).await, Ok(Some(_))) {
+            continue;
+        }
+        let Ok(profiles) = ygg_profiles(&domain_id).await else {
+            continue;
+        };
+        let Some(profile) = profiles
+            .into_iter()
+            .find(|profile| parse_profile_id(&profile.id) == Some(profile_id))
+        else {
+            continue;
+        };
+        match exchange_ygg_session(&domain_id, Some(&profile.name)).await {
+            Ok(exchange)
+                if exchange.credentials.offline_profile.id == profile_id =>
+            {
+                return Some(exchange.credentials);
+            }
+            Ok(_) => {}
+            Err(error) => tracing::warn!(
+                "Re-issuing the Yggdrasil session from domain {domain_id} failed: {error}"
+            ),
+        }
+    }
+    None
+}
+
+fn parse_profile_id(id: &str) -> Option<uuid::Uuid> {
+    uuid::Uuid::parse_str(id)
+        .or_else(|_| uuid::Uuid::parse_str(&id.replace('-', "")))
+        .ok()
+}
+
+/// Whether the profile the exchange returned is the one that was asked for.
+/// The site falls back to the first role when the name is unknown (for
+/// example after a rename), which must not silently switch roles.
+fn exchange_matches_request(
+    requested: Option<&str>,
+    selected_name: &str,
+) -> bool {
+    requested.is_none_or(|requested| {
+        requested.trim().eq_ignore_ascii_case(selected_name.trim())
+    })
+}
+
+async fn exchange_ygg_session(
+    domain_id: &str,
+    profile_name: Option<&str>,
+) -> crate::Result<YmclYggExchange> {
     use crate::state::{
         YggdrasilMetadata, YggdrasilProfile, create_credentials,
     };
@@ -1062,6 +1145,14 @@ pub async fn ygg_exchange(
         }
     };
 
+    if !exchange_matches_request(profile_name, &selected.name) {
+        return Err(crate::ErrorKind::OtherError(format!(
+            "The Minecraft profile {} is no longer available on this account; reload the profile list and pick again",
+            profile_name.unwrap_or_default()
+        ))
+        .into());
+    }
+
     let display_name: Option<(String,)> =
         sqlx::query_as("SELECT display_name FROM ymcl_domains WHERE id = $1")
             .bind(domain_id)
@@ -1070,14 +1161,12 @@ pub async fn ygg_exchange(
     let server_name = display_name
         .map(|row| row.0)
         .unwrap_or_else(|| origin.clone());
-    let profile_id = uuid::Uuid::parse_str(&selected.id)
-        .or_else(|_| uuid::Uuid::parse_str(&selected.id.replace('-', "")))
-        .map_err(|error| {
-            crate::ErrorKind::OtherError(format!(
-                "Exchange returned an invalid profile id {}: {error}",
-                selected.id
-            ))
-        })?;
+    let profile_id = parse_profile_id(&selected.id).ok_or_else(|| {
+        crate::ErrorKind::OtherError(format!(
+            "Exchange returned an invalid profile id {}",
+            selected.id
+        ))
+    })?;
     let login = stored.session.username;
     let credentials = create_credentials(
         YggdrasilProfile {
@@ -1093,7 +1182,6 @@ pub async fn ygg_exchange(
         },
         &login,
     );
-    credentials.upsert(&state.pool).await?;
     Ok(YmclYggExchange {
         credentials,
         profiles,
@@ -1766,6 +1854,21 @@ mod session_renewal_tests {
         assert!(!stored(Some(60), Some("   ")).can_refresh());
         assert!(stored(Some(60), Some("token")).can_refresh());
         assert!(!stored(Some(60), None).can_refresh());
+    }
+
+    #[test]
+    fn exchange_rejects_a_fallback_to_another_profile() {
+        assert!(exchange_matches_request(None, "Alice"));
+        assert!(exchange_matches_request(Some("alice "), "Alice"));
+        assert!(!exchange_matches_request(Some("OldName"), "Alice"));
+    }
+
+    #[test]
+    fn parses_simple_and_hyphenated_profile_ids() {
+        let id = uuid::Uuid::new_v4();
+        assert_eq!(parse_profile_id(&id.simple().to_string()), Some(id));
+        assert_eq!(parse_profile_id(&id.hyphenated().to_string()), Some(id));
+        assert_eq!(parse_profile_id("not-a-uuid"), None);
     }
 
     /// Host auth rejections (401/403/400 on refresh) force interactive login;

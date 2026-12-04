@@ -2830,8 +2830,11 @@ pub async fn launch_minecraft(
             )
             .as_error()
         })?;
-        let metadata =
-            crate::state::fetch_yggdrasil_metadata(&account.api_root).await?;
+        let metadata = crate::state::fetch_yggdrasil_metadata_for_launch(
+            &account.api_root,
+            &state.directories.caches_dir().join("yggdrasil-metadata"),
+        )
+        .await?;
         let agent_path =
             main_class_keep_alive.path().join("authlib-injector.jar");
         // union fork 优先：运行时查 Nexus 上的最新 release（带缓存）；
