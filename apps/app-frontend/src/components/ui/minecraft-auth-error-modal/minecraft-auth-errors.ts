@@ -181,6 +181,16 @@ export const minecraftAuthErrors: MinecraftAuthError[] = [
 			'If the official launcher also fails, follow the error shown there or contact Xbox Support',
 		],
 	},
+	{
+		errorMatchers: ['Yggdrasil session expired:'],
+		whatHappened:
+			'The skin site no longer accepts the saved sign-in for this account. Skin-site sign-ins expire when the game has not been launched with them for a while (seven days on most sites).',
+		stepsToFix: [
+			'Open the account menu in YMCL (YuDream Launcher)',
+			'Sign in to the same skin-site account and role again; the saved account is updated in place',
+			'Launch Minecraft again',
+		],
+	},
 ]
 
 export function findMinecraftAuthError(message: string): MinecraftAuthError | null {

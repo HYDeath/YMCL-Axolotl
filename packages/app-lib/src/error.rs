@@ -138,6 +138,18 @@ pub enum ErrorKind {
     #[error("User is not logged in, no credentials available!")]
     NoCredentialsError,
 
+    /// The skin site rejected both the saved token and its refresh, so only a
+    /// new sign-in can restore the account. The frontend matches the
+    /// `Yggdrasil session expired:` prefix to show sign-in-again guidance.
+    #[error(
+        "Yggdrasil session expired: {server_name} no longer accepts the saved sign-in for {profile_name} ({reason})"
+    )]
+    YggdrasilSessionExpired {
+        server_name: String,
+        profile_name: String,
+        reason: String,
+    },
+
     #[error("JRE error: {0}")]
     JREError(#[from] crate::util::jre::JREError),
 

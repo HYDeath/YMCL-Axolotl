@@ -101,6 +101,12 @@ const translations: Record<string, string> = {
 		'完成 Microsoft、Xbox 或 Minecraft 显示的所有提示步骤',
 	'If the official launcher also fails, follow the error shown there or contact Xbox Support':
 		'如果官方启动器也无法登录，请按照其中显示的错误处理，或联系 Xbox 支持',
+	'The skin site no longer accepts the saved sign-in for this account. Skin-site sign-ins expire when the game has not been launched with them for a while (seven days on most sites).':
+		'皮肤站已不再接受此账号保存的登录。皮肤站登录在一段时间未用它启动游戏后会过期（多数皮肤站为七天）。',
+	'Open the account menu in YMCL (YuDream Launcher)': '打开 YMCL (YuDream Launcher) 的账号菜单',
+	'Sign in to the same skin-site account and role again; the saved account is updated in place':
+		'重新登录同一个皮肤站账号并选择同一角色，已保存的账号会直接更新',
+	'Launch Minecraft again': '再次启动 Minecraft',
 }
 
 export function translateMinecraftAuthErrorText(text: string, locale: string): string {

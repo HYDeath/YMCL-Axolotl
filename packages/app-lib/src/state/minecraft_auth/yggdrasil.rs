@@ -19,6 +19,12 @@ use uuid::Uuid;
 
 const PENDING_LOGIN_LIFETIME: StdDuration = StdDuration::from_secs(600);
 
+/// Age after which a launch swaps the access token for a fresh one. Skin sites
+/// expire tokens after a fixed lifetime (seven days on ours) and refuse to
+/// refresh an expired one, so rolling the token while it is still valid keeps
+/// an account that launches at least once a week signed in indefinitely.
+const TOKEN_ROLL_AFTER_SECS: i64 = 24 * 60 * 60;
+
 static PENDING_LOGINS: LazyLock<Mutex<HashMap<Uuid, PendingYggdrasilLogin>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -29,6 +35,10 @@ pub struct YggdrasilAccount {
     pub login: String,
     #[serde(skip_serializing)]
     pub client_token: String,
+    /// Unix seconds when the service issued `client_token`'s current access
+    /// token; 0 when unknown (accounts stored before this was recorded).
+    #[serde(default, skip_serializing)]
+    pub token_issued: i64,
 }
 
 #[derive(Serialize, Debug)]
@@ -416,7 +426,15 @@ pub async fn refresh_yggdrasil_credentials(
             )
             .await
             else {
-                return Err(error);
+                if matches!(&*error.raw, ErrorKind::FetchError(_)) {
+                    return Err(error);
+                }
+                return Err(ErrorKind::YggdrasilSessionExpired {
+                    server_name: account.server_name.clone(),
+                    profile_name: credentials.offline_profile.name.clone(),
+                    reason: error.to_string(),
+                }
+                .as_error());
             };
             tracing::info!(
                 "Re-issued the expired Yggdrasil session for {} from the domain login",
@@ -428,6 +446,7 @@ pub async fn refresh_yggdrasil_credentials(
                 (credentials.yggdrasil.as_mut(), reissued.yggdrasil)
             {
                 account.client_token = reissued.client_token;
+                account.token_issued = reissued.token_issued;
             }
             credentials.expires = Utc::now() + Duration::minutes(5);
             credentials.upsert(exec).await?;
@@ -448,14 +467,86 @@ pub async fn refresh_yggdrasil_credentials(
         .as_error());
     }
 
-    credentials.access_token = refreshed.access_token;
-    credentials.offline_profile.name = profile.name;
-    if let Some(account) = credentials.yggdrasil.as_mut() {
-        account.client_token = refreshed.client_token;
-    }
+    apply_refresh(
+        credentials,
+        refreshed.access_token,
+        refreshed.client_token,
+        profile.name,
+    );
     credentials.expires = Utc::now() + Duration::minutes(5);
     credentials.upsert(exec).await?;
     Ok(())
+}
+
+fn apply_refresh(
+    credentials: &mut Credentials,
+    access_token: String,
+    client_token: String,
+    profile_name: String,
+) {
+    credentials.access_token = access_token;
+    credentials.offline_profile.name = profile_name;
+    if let Some(account) = credentials.yggdrasil.as_mut() {
+        account.client_token = client_token;
+        account.token_issued = Utc::now().timestamp();
+    }
+}
+
+/// Whether a token issued at `token_issued` (Unix seconds, 0 if unknown) is
+/// old enough to be swapped for a fresh one before a launch.
+fn token_roll_due(token_issued: i64, now: chrono::DateTime<Utc>) -> bool {
+    now.timestamp() - token_issued >= TOKEN_ROLL_AFTER_SECS
+}
+
+/// Swaps a still-valid access token for a fresh one once it is a day old, so
+/// the skin site's fixed token lifetime restarts. Only the launch path calls
+/// this: refreshing revokes the previous token, which a game started earlier
+/// may still be using. Failures leave the valid token in place.
+pub(crate) async fn roll_yggdrasil_token_if_due(
+    credentials: &mut Credentials,
+    exec: impl sqlx::Executor<'_, Database = Sqlite> + Copy,
+) {
+    let Some(account) = credentials.yggdrasil.clone() else {
+        return;
+    };
+    if !token_roll_due(account.token_issued, Utc::now()) {
+        return;
+    }
+    match refresh_bound_token(
+        &account.api_root,
+        &credentials.access_token,
+        &account.client_token,
+    )
+    .await
+    {
+        Ok(refreshed) => {
+            let Some(profile) = refreshed
+                .selected_profile
+                .filter(|profile| profile.id == credentials.offline_profile.id)
+            else {
+                tracing::warn!(
+                    "{} refreshed the token for a different profile; keeping the current token",
+                    account.server_name
+                );
+                return;
+            };
+            apply_refresh(
+                credentials,
+                refreshed.access_token,
+                refreshed.client_token,
+                profile.name,
+            );
+            if let Err(error) = credentials.upsert(exec).await {
+                tracing::warn!(
+                    "Could not store the refreshed Yggdrasil token: {error}"
+                );
+            }
+        }
+        Err(error) => tracing::warn!(
+            "Could not refresh the Yggdrasil token for {} ahead of expiry: {error}",
+            account.server_name
+        ),
+    }
 }
 
 /// Refreshes a token that is already bound to a profile. `selectedProfile`
@@ -779,6 +870,7 @@ pub(crate) fn create_credentials(
             server_name: metadata.server_name,
             login: login.to_string(),
             client_token,
+            token_issued: Utc::now().timestamp(),
         }),
     }
 }
@@ -786,6 +878,14 @@ pub(crate) fn create_credentials(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tokens_roll_once_a_day_and_when_their_age_is_unknown() {
+        let now = Utc::now();
+        assert!(token_roll_due(0, now));
+        assert!(!token_roll_due((now - Duration::hours(23)).timestamp(), now));
+        assert!(token_roll_due((now - Duration::hours(25)).timestamp(), now));
+    }
 
     #[test]
     fn normalizes_api_roots() {

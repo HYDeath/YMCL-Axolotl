@@ -351,6 +351,7 @@ struct StoredCredentials {
     yggdrasil_server_name: String,
     yggdrasil_login: String,
     yggdrasil_client_token: String,
+    yggdrasil_token_issued: i64,
 }
 
 #[derive(Deserialize, Debug)]
@@ -524,6 +525,7 @@ impl Credentials {
                     server_name: stored.yggdrasil_server_name,
                     login: stored.yggdrasil_login,
                     client_token: stored.yggdrasil_client_token,
+                    token_issued: stored.yggdrasil_token_issued,
                 }
             });
 
@@ -798,7 +800,13 @@ impl Credentials {
             let res = creds.refresh(exec).await;
 
             match res {
-                Ok(_) => Ok(Some(creds)),
+                Ok(_) => {
+                    if creds.is_yggdrasil() {
+                        yggdrasil::roll_yggdrasil_token_if_due(&mut creds, exec)
+                            .await;
+                    }
+                    Ok(Some(creds))
+                }
                 Err(err) => {
                     let network_unavailable = match &*err.raw {
                         ErrorKind::MinecraftAuthenticationError(
@@ -848,7 +856,7 @@ impl Credentials {
                 account_id, uuid, active, username, account_type, access_token,
                 refresh_token, expires, yggdrasil_api_root,
                 yggdrasil_server_name, yggdrasil_login,
-                yggdrasil_client_token
+                yggdrasil_client_token, yggdrasil_token_issued
             FROM minecraft_users
             WHERE active = TRUE
             ",
@@ -890,7 +898,7 @@ impl Credentials {
                 account_id, uuid, active, username, account_type, access_token,
                 refresh_token, expires, yggdrasil_api_root,
                 yggdrasil_server_name, yggdrasil_login,
-                yggdrasil_client_token
+                yggdrasil_client_token, yggdrasil_token_issued
             FROM minecraft_users
             ",
         )
@@ -955,6 +963,10 @@ impl Credentials {
             .yggdrasil
             .as_ref()
             .map_or("", |account| account.client_token.as_str());
+        let yggdrasil_token_issued = self
+            .yggdrasil
+            .as_ref()
+            .map_or(0, |account| account.token_issued);
 
         if self.active {
             sqlx::query!(
@@ -973,9 +985,9 @@ impl Credentials {
                 account_id, uuid, active, username, account_type, access_token,
                 refresh_token, expires, yggdrasil_api_root,
                 yggdrasil_server_name, yggdrasil_login,
-                yggdrasil_client_token
+                yggdrasil_client_token, yggdrasil_token_issued
             )
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
             ON CONFLICT (account_id) DO UPDATE SET
                 uuid = $2,
                 active = $3,
@@ -987,7 +999,8 @@ impl Credentials {
                 yggdrasil_api_root = $9,
                 yggdrasil_server_name = $10,
                 yggdrasil_login = $11,
-                yggdrasil_client_token = $12
+                yggdrasil_client_token = $12,
+                yggdrasil_token_issued = $13
             ",
         )
         .bind(account_id)
@@ -1002,6 +1015,7 @@ impl Credentials {
         .bind(yggdrasil_server_name)
         .bind(yggdrasil_login)
         .bind(yggdrasil_client_token)
+        .bind(yggdrasil_token_issued)
         .execute(exec)
         .await?;
 
@@ -1072,6 +1086,82 @@ impl Serialize for Credentials {
 #[cfg(test)]
 mod offline_account_tests {
     use super::*;
+
+    const YGGDRASIL_TOKEN_ISSUED_MIGRATION_VERSION: i64 = 20261205120000;
+
+    #[tokio::test]
+    async fn token_issued_migration_keeps_stored_yggdrasil_accounts() {
+        use sqlx::migrate::Migrator;
+
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query("PRAGMA foreign_keys = ON")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let migrator = sqlx::migrate!();
+        let previous_migrator = Migrator {
+            migrations: std::borrow::Cow::Owned(
+                migrator
+                    .iter()
+                    .filter(|migration| {
+                        migration.version
+                            < YGGDRASIL_TOKEN_ISSUED_MIGRATION_VERSION
+                    })
+                    .cloned()
+                    .collect(),
+            ),
+            ..Migrator::DEFAULT
+        };
+        previous_migrator.run(&pool).await.unwrap();
+
+        let uuid = Uuid::new_v4();
+        sqlx::query(
+            "
+            INSERT INTO minecraft_users (
+                account_id, uuid, active, username, account_type, access_token,
+                refresh_token, expires, yggdrasil_api_root,
+                yggdrasil_server_name, yggdrasil_login, yggdrasil_client_token
+            )
+            VALUES ($1, $2, TRUE, 'SkinUser', 'yggdrasil', 'token', '', 0,
+                'https://skins.invalid/api/yggdrasil', 'Skins', 'skin-login',
+                'client')
+            ",
+        )
+        .bind(format!("yggdrasil:https://skins.invalid/api/yggdrasil:{uuid}"))
+        .bind(uuid.as_hyphenated().to_string())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        migrator.run(&pool).await.unwrap();
+
+        let mut stored = Credentials::get_all_without_refresh(&pool).await.unwrap();
+        assert_eq!(stored.len(), 1);
+        let account = stored[0].yggdrasil.clone().unwrap();
+        assert_eq!(account.client_token, "client");
+        assert_eq!(account.login, "skin-login");
+        assert_eq!(account.token_issued, 0);
+        assert_eq!(stored[0].offline_profile.id, uuid);
+
+        stored[0].yggdrasil.as_mut().unwrap().token_issued = 1_800_000_000;
+        stored[0].upsert(&pool).await.unwrap();
+        let reloaded = Credentials::get_all_without_refresh(&pool).await.unwrap();
+        assert_eq!(
+            reloaded[0].yggdrasil.as_ref().unwrap().token_issued,
+            1_800_000_000
+        );
+
+        let foreign_key_errors: Vec<(String, i64, String, i64)> =
+            sqlx::query_as("PRAGMA foreign_key_check")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert!(foreign_key_errors.is_empty());
+    }
 
     #[test]
     fn creates_java_compatible_offline_uuid() {
