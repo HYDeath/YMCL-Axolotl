@@ -633,7 +633,7 @@ fn main() {
     if let Err(error) = unsafe { portable::init_portable_mode() } {
         let _ = DialogBuilder::message()
             .set_level(MessageLevel::Error)
-            .set_title("YMCL portable mode / 便携模式")
+            .set_title("璇玑之境 · 便携模式")
             .set_text(format!(
                 "Cannot initialize portable mode. Check that the drive is connected and writable.\n无法初始化便携模式，请检查 U 盘已连接且目录可写。\n\n{error}"
             ))
@@ -1102,7 +1102,7 @@ fn main() {
                     DialogBuilder::message()
                         .set_level(MessageLevel::Error)
                         .set_title("Initialization error")
-                        .set_text("Your Microsoft Edge WebView2 installation is corrupt.\n\nMicrosoft Edge WebView2 is required to run YMCL (YuDream Launcher).\n\nRepair or reinstall the Microsoft Edge WebView2 Runtime, then start YMCL again.")
+                        .set_text("璇玑之境需要 Microsoft Edge WebView2 才能运行。请修复或重新安装 WebView2 运行时，再次启动璇玑之境。")
                         .alert()
                         .show()
                         .unwrap();

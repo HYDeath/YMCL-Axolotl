@@ -578,49 +578,33 @@ fn write_hash_cache(
     }
 }
 
-/// Resolves the target version for a binding: pinned wins, else the latest
-/// release on the binding's channel, else the latest overall. Pure helper,
-/// unit tested.
+/// Only releases on the selected channel are eligible. Older manifests
+/// without an explicit channel belong to the stable channel.
 pub fn resolve_target_version<'a>(
     versions: &'a [MipVersionEntry],
     channel: Option<&str>,
     pinned: Option<&str>,
 ) -> Option<&'a str> {
-    if let Some(pinned) = pinned {
-        return versions
-            .iter()
-            .find(|entry| entry.version == pinned)
-            .map(|entry| entry.version.as_str());
-    }
-    let candidates: Vec<&MipVersionEntry> = versions
-        .iter()
-        .filter(|entry| {
-            channel
-                .is_none_or(|channel| entry.channel.as_deref() == Some(channel))
-        })
-        .collect();
-    let pool: Vec<&MipVersionEntry> = if candidates.is_empty() {
-        versions.iter().collect()
-    } else {
-        candidates
-    };
-    pool.first().map(|entry| entry.version.as_str())
+    versions.iter().find(|entry| {
+        channel.is_none_or(|value| entry.channel.as_deref().unwrap_or("stable") == value)
+            && pinned.is_none_or(|value| entry.version == value)
+    }).map(|entry| entry.version.as_str())
 }
 
-/// Locates the binding for `pack_id` among the domain's servers.
-pub fn find_binding<'a>(
+/// A recorded server remains authoritative even if it disappears from the
+/// directory. An older unbound instance can only be inferred unambiguously.
+fn find_bound_server<'a>(
     servers: &'a [MipServerBinding],
     pack_id: &str,
-) -> Option<&'a MipPackBinding> {
-    servers
-        .iter()
-        .find(|server| {
-            server
-                .binding
-                .as_ref()
-                .is_some_and(|binding| binding.pack_id == pack_id)
-        })
-        .and_then(|server| server.binding.as_ref())
+    server_id: Option<&str>,
+) -> Option<(&'a str, &'a MipPackBinding)> {
+    let mut matches = servers.iter().filter_map(|server| {
+        let binding = server.binding.as_ref()?;
+        (binding.pack_id == pack_id && server_id.is_none_or(|id| id == server.server_id))
+            .then_some((server.server_id.as_str(), binding))
+    });
+    let first = matches.next()?;
+    matches.next().is_none().then_some(first)
 }
 
 /// Core orchestration (YAP §7 step 2/4): check — and optionally apply — the
@@ -670,10 +654,6 @@ async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<
         return Ok(unchanged(&pack_state, "domain has no MIP distribution"));
     };
 
-    // Binding: prefer the instance's recorded server, else any server that
-    // publishes this pack (MIP appendix B.3 step 2). The matched server id
-    // rides along: installs are keyed by server on the frontend, because a
-    // republished pack gets a new pack id while the server binding stays.
     let servers_value = fetch_json(&state, &servers_url(&mip_base)).await?;
     let servers: Vec<MipServerBinding> = serde_json::from_value(
         servers_value
@@ -681,22 +661,11 @@ async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<
             .cloned()
             .unwrap_or(serde_json::Value::Array(vec![])),
     )?;
-    let resolved = pack_state
-        .binding
-        .as_ref()
-        .and_then(|instance_binding| {
-            servers.iter().find_map(|server| {
-                if server.server_id != instance_binding.server_id {
-                    return None;
-                }
-                server
-                    .binding
-                    .as_ref()
-                    .map(|binding| (server.server_id.clone(), binding))
-            })
-        })
-        .or_else(|| find_bound_server(&servers, &pack_id))
-        .filter(|(_, binding)| binding.pack_id == pack_id);
+    let resolved = find_bound_server(
+        &servers,
+        &pack_id,
+        pack_state.binding.as_ref().map(|binding| binding.server_id.as_str()),
+    );
     let Some((bound_server_id, binding)) = resolved else {
         return Ok(unchanged(
             &pack_state,
@@ -738,7 +707,7 @@ async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<
         pack_id: Some(pack_id.clone()),
         current_version: Some(pack_state.version.clone()),
         target_version: Some(target_version.to_string()),
-        server_id: Some(bound_server_id),
+        server_id: Some(bound_server_id.to_owned()),
         season_id: pack_state
             .binding
             .as_ref()
@@ -804,22 +773,6 @@ async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<
                 .collect(),
         ),
         notes: check.notes,
-    })
-}
-
-/// Finds the server that publishes `pack_id` (MIP appendix B.3 step 2
-/// fallback): returns `(serverId, binding)` so callers can key installs by
-/// server identity, which survives republishes that change the pack id.
-fn find_bound_server<'a>(
-    servers: &'a [MipServerBinding],
-    pack_id: &str,
-) -> Option<(String, &'a MipPackBinding)> {
-    servers.iter().find_map(|server| {
-        server
-            .binding
-            .as_ref()
-            .filter(|binding| binding.pack_id == pack_id)
-            .map(|binding| (server.server_id.clone(), binding))
     })
 }
 
@@ -922,18 +875,11 @@ pub(crate) async fn resolve_target_manifest(
             .cloned()
             .unwrap_or(serde_json::Value::Array(vec![])),
     )?;
-    let binding = pack_state
-        .binding
-        .as_ref()
-        .and_then(|binding| {
-            servers
-                .iter()
-                .find(|server| server.server_id == binding.server_id)
-        })
-        .and_then(|server| server.binding.as_ref())
-        .or_else(|| find_binding(&servers, &pack_state.pack_id))
-        .filter(|binding| binding.pack_id == pack_state.pack_id);
-    let Some(binding) = binding else {
+    let Some((_, binding)) = find_bound_server(
+        &servers,
+        &pack_state.pack_id,
+        pack_state.binding.as_ref().map(|binding| binding.server_id.as_str()),
+    ) else {
         return Ok(None);
     };
     let versions_value =
@@ -1420,6 +1366,7 @@ async fn find_installed_instance(
     server_id: &str,
     pack_id: &str,
     target_version: Option<&str>,
+    allow_unbound: bool,
 ) -> Option<YmclInstalledPack> {
     let instances = match crate::state::list_instances(&state.pool).await {
         Ok(instances) => instances,
@@ -1453,6 +1400,9 @@ async fn find_installed_instance(
             .binding
             .as_ref()
             .is_some_and(|binding| binding.server_id == server_id);
+        if !this_server && (pack_state.binding.is_some() || !allow_unbound) {
+            continue;
+        }
         candidates.push((
             this_server,
             metadata.instance.modified,
@@ -1615,10 +1565,8 @@ pub async fn join_preview(
                 .or(binding.mc_version.clone());
             preview.features = manifest.features;
         } else {
-            // 绑定指向的包已无任何版本（被删除/重传换了新 id）：绑定已死，
-            // 按纯服语义降级——玩家仍可用本地实例或下载原版进服。
-            preview.has_pack = false;
-            preview.pack_id = None;
+            preview.available = false;
+            preview.reason = Some("该服的整合包或指定渠道暂无可用版本，请联系管理员。".to_string());
         }
     }
     if !preview.has_pack
@@ -1648,7 +1596,7 @@ pub async fn join_preview(
             }
         }
     }
-    if preview.has_pack
+    if preview.available && preview.has_pack
         && let Some(pack_id) = preview.pack_id.clone()
     {
         // 本地已装识别（YAP §7 选定即启动）：绑定包的持有者可直接进服，
@@ -1658,6 +1606,7 @@ pub async fn join_preview(
             &server.server_id,
             &pack_id,
             preview.target_version.as_deref(),
+            find_bound_server(&servers, &pack_id, None).is_some(),
         )
         .await;
     }
@@ -1668,6 +1617,24 @@ pub async fn join_preview(
 mod tests {
     use super::*;
     use crate::api::ymcl::mip::manifest::{MipFileEntry, MipSource};
+
+    #[test]
+    fn server_pack_selection_keeps_server_and_channel_isolated() {
+        let servers: Vec<MipServerBinding> = serde_json::from_value(serde_json::json!([
+            {"serverId":"a","binding":{"packId":"a-pack"}},
+            {"serverId":"b","binding":{"packId":"b-pack"}}
+        ])).unwrap();
+        assert!(find_bound_server(&servers, "a-pack", Some("b")).is_none());
+        assert!(find_bound_server(&servers, "a-pack", Some("removed")).is_none());
+        assert_eq!(find_bound_server(&servers, "a-pack", None).unwrap().0, "a");
+        let versions: Vec<MipVersionEntry> = serde_json::from_value(serde_json::json!([
+            {"version":"3", "channel":"beta"}, {"version":"2"}, {"version":"1", "channel":"stable"}
+        ])).unwrap();
+        assert_eq!(resolve_target_version(&versions, Some("stable"), None), Some("2"));
+        assert_eq!(resolve_target_version(&versions, Some("stable"), Some("1")), Some("1"));
+        assert_eq!(resolve_target_version(&versions, Some("stable"), Some("3")), None);
+        assert_eq!(resolve_target_version(&versions, Some("nightly"), None), None);
+    }
 
     fn entry(sha512: &str) -> MipFileEntry {
         MipFileEntry {

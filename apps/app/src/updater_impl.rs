@@ -16,11 +16,12 @@ use tokio::time::Instant;
 use url::Url;
 
 /// Default YMCL update platform, independent of the signed-in content domain.
-const UPDATE_SERVER_LATEST_URL: &str =
-    "https://www.yudream.online/api/plugins/ymcl-content/v1/update/manifest";
-const UPDATE_SERVER_API: &str =
-    "https://www.yudream.online/api/plugins/ymcl-content/v1/update/versions";
-const UPDATE_SERVER_BASE: &str = "https://www.yudream.online/";
+fn publisher_origin() -> &'static str {
+    option_env!("VITE_YMCL_SITE_URL")
+        .filter(|url| !url.is_empty())
+        .unwrap_or("https://nb.i9mr.com")
+        .trim_end_matches('/')
+}
 
 // The updater plugin builds `Update` with no request timeout, so a stalled
 // connection would hang the download forever. Bound the whole download.
@@ -87,7 +88,7 @@ struct AptDebAsset {
 }
 
 /// YMCL 自有更新平台（yda ymcl-content）API base。
-/// 优先级：invoke 参数 > 运行时 env > 最近一次更新平台 > YuDream 默认平台。
+/// 优先级：invoke 参数 > 运行时 env > 最近一次更新平台 > 启动器官网。
 fn resolve_update_base(update_base: Option<String>) -> Option<String> {
     if let Some(value) = update_base {
         let trimmed = value.trim().trim_end_matches('/').to_string();
@@ -119,7 +120,7 @@ fn update_manifest_endpoint(update_base: Option<String>) -> Result<Url> {
         format!("{base}/manifest")
     } else {
         std::env::var("YMCL_UPDATE_LATEST_URL")
-            .unwrap_or_else(|_| UPDATE_SERVER_LATEST_URL.to_string())
+            .unwrap_or_else(|_| format!("{}/api/plugins/ymcl-content/v1/update/manifest", publisher_origin()))
     };
     Url::parse(url.trim().trim_end_matches('/')).map_err(|error| {
         theseus::Error::from(theseus::ErrorKind::OtherError(error.to_string()))
@@ -132,7 +133,7 @@ fn update_versions_endpoint(update_base: Option<String>) -> String {
         return format!("{base}/versions");
     }
     std::env::var("YMCL_UPDATE_VERSIONS_URL")
-        .unwrap_or_else(|_| UPDATE_SERVER_API.to_string())
+        .unwrap_or_else(|_| format!("{}/api/plugins/ymcl-content/v1/update/versions", publisher_origin()))
 }
 
 fn update_site_origin(update_base: Option<String>) -> String {
@@ -142,7 +143,7 @@ fn update_site_origin(update_base: Option<String>) -> String {
         }
     }
     std::env::var("YMCL_UPDATE_SERVER_BASE")
-        .unwrap_or_else(|_| UPDATE_SERVER_BASE.to_string())
+        .unwrap_or_else(|_| publisher_origin().to_string())
 }
 
 fn artifact_download_url(
@@ -445,7 +446,7 @@ pub async fn enqueue_update_for_installation<R: Runtime>(
 ) -> Result<()> {
     if crate::portable::is_portable_mode() {
         return Err(theseus::ErrorKind::InputError(
-            "Update portable YMCL by replacing the program files from the portable ZIP; keep the .Axolotl data directory".into(),
+            "请退出璇玑之境，用新版便携 ZIP 覆盖程序文件，保留 .Axolotl 数据目录。".into(),
         ).as_error().into());
     }
     let pending_data = webview.state::<PendingUpdateData>().inner();

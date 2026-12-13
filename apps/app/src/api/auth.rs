@@ -145,7 +145,7 @@ pub async fn login<R: Runtime>(
             },
         )?),
     )
-    .title("Sign into YMCL (YuDream Launcher)")
+    .title("登录璇玑之境")
     .always_on_top(true)
     .center()
     .initialization_script(help_bar_script)
