@@ -14,7 +14,7 @@ use std::collections::HashSet;
 
 use serde::Serialize;
 
-use super::manifest::MipManifest;
+use super::manifest::{MipFileEntry, MipManifest};
 use super::state::{
     self, MipInstanceBinding, MipJavaConstraint, MipPackState, StateFile,
 };
@@ -441,12 +441,12 @@ async fn feature_installed(
     manifest: &MipManifest,
     feature: &str,
 ) -> bool {
-    let mut owned = manifest
+    let owned: Vec<&MipFileEntry> = manifest
         .files
         .iter()
         .filter(|file| file.feature.as_deref() == Some(feature))
-        .peekable();
-    if owned.peek().is_none() {
+        .collect();
+    if owned.is_empty() {
         return false;
     }
     for file in owned {
