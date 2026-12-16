@@ -197,6 +197,24 @@ const messages = defineMessages({
 		id: 'app.skins.offline-account.compatibility-title',
 		defaultMessage: 'Offline skin compatibility',
 	},
+	domainLibraryTitle: {
+		id: 'app.skins.domain-library.title',
+		defaultMessage: '{domain}皮肤库',
+	},
+	domainLibraryIntro: {
+		id: 'app.skins.domain-library.intro',
+		defaultMessage:
+			'这里是{domain}自己的皮肤库。你上传或收藏的皮肤保存在你的{domain}账号里，换上后进服，其他玩家看到的就是这套皮肤。',
+	},
+	domainLibraryShared: {
+		id: 'app.skins.domain-library.shared',
+		defaultMessage: '「皮肤库」里是玩家公开分享的皮肤，任何人都可以免费添加到自己的衣柜使用。',
+	},
+	domainLibraryUpload: {
+		id: 'app.skins.domain-library.upload',
+		defaultMessage:
+			'上传仅支持 PNG 格式的 Minecraft 皮肤（64×64 或 64×32 像素），文件不超过 200 KB。',
+	},
 	thirdPartyManagementTitle: {
 		id: 'app.skins.third-party-account.title',
 		defaultMessage: 'Third-party skin management',
@@ -1069,8 +1087,26 @@ await loadSkins()
 		:proceed-label="formatMessage(commonMessages.deleteLabel)"
 		@proceed="deleteSkin"
 	/>
+	<Teleport v-if="currentUser && domainWardrobe" to="#sidebar-default-teleport-target">
+		<section class="p-4">
+			<h3 class="m-0 text-base font-semibold text-primary">
+				{{ formatMessage(messages.domainLibraryTitle, { domain: domainWardrobe.domain_name }) }}
+			</h3>
+			<p class="mb-0 mt-2 text-sm leading-6 text-secondary">
+				{{ formatMessage(messages.domainLibraryIntro, { domain: domainWardrobe.domain_name }) }}
+			</p>
+			<p class="mb-0 mt-2 text-sm leading-6 text-secondary">
+				{{ formatMessage(messages.domainLibraryShared) }}
+			</p>
+			<p class="mb-0 mt-2 text-sm leading-6 text-secondary">
+				{{ formatMessage(messages.domainLibraryUpload) }}
+			</p>
+		</section>
+	</Teleport>
 	<Teleport
-		v-if="currentUser && (currentAccountType === 'offline' || currentAccountType === 'yggdrasil')"
+		v-else-if="
+			currentUser && (currentAccountType === 'offline' || currentAccountType === 'yggdrasil')
+		"
 		to="#sidebar-default-teleport-target"
 	>
 		<section class="p-4">
