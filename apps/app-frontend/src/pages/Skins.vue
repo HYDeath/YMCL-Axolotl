@@ -234,7 +234,7 @@ const { browserOffline, offline, setNetworkReachable } = useNetworkStatus()
 
 const accountsCard = inject('accountsCard') as Ref<typeof AccountsCard>
 const accountChangeRevision = computed(() => accountsCard.value?.accountChangeRevision)
-const currentUser = ref(undefined)
+const currentUser = ref<Awaited<ReturnType<typeof users>>[number]>()
 const currentUserId = ref<string | undefined>(undefined)
 const currentAccountType = ref<'microsoft' | 'offline' | 'yggdrasil' | undefined>(undefined)
 
@@ -1234,7 +1234,7 @@ await loadSkins()
 			class="relative mx-auto flex w-full max-w-xl flex-col gap-5 rounded-lg bg-bg-raised p-7 shadow-lg"
 		>
 			<img
-				src="@/assets/axolotl.png"
+				src="@/assets/xuanji.png"
 				:alt="formatMessage(messages.axolotlAlt)"
 				class="absolute -top-32 right-8 h-36 w-36 object-contain md:right-20"
 			/>

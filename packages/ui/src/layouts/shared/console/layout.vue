@@ -176,7 +176,7 @@ import {
 	WrapTextIcon,
 	XIcon,
 } from '@modrinth/assets'
-import { computed, isRef, onBeforeUnmount, ref } from 'vue'
+import { computed, isRef, type MaybeRef, onBeforeUnmount, ref, unref } from 'vue'
 
 import Admonition from '#ui/components/base/Admonition.vue'
 import ButtonStyled from '#ui/components/base/ButtonStyled.vue'
@@ -650,7 +650,7 @@ const fullscreenBodyClass = 'modrinth-console-fullscreen-active'
 const fullscreenIntercomPadding = 20
 const fullscreenIntercomPaddingRequestId = Symbol('console-fullscreen')
 const isApp =
-	typeof window !== 'undefined' && !!(window as Record<string, unknown>).__TAURI_INTERNALS__
+	typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 const isSharing = ref(false)
 const { activeFilters, toggleFilter, buildFilterPredicate } = useConsoleFilters()
 const hasLogs = computed(() => ctx.logLines.value.length > 0)
@@ -732,7 +732,7 @@ const showCommandInput = computed(() => {
 
 const commandDisabled = computed(() => unwrapMaybeRef(ctx.disableCommandInput) ?? false)
 
-const commandDisabledTooltip = computed(() => ctx.disableCommandInputTooltip?.value)
+const commandDisabledTooltip = computed(() => unref(ctx.disableCommandInputTooltip))
 
 const commandPlaceholder = computed(() => {
 	if (!commandDisabled.value) return formatMessage(consoleMessages.commandPlaceholder)
@@ -777,9 +777,8 @@ const resolvedDeleteDisabled = computed(() => {
 	return isRef(v) ? v.value : v
 })
 
-function unwrapMaybeRef<T>(value: T | { value: T } | undefined): T | undefined {
-	if (value === undefined) return undefined
-	return isRef(value) ? value.value : value
+function unwrapMaybeRef<T>(value: MaybeRef<T> | undefined): T | undefined {
+	return unref(value)
 }
 
 const resolvedDeleteDisabledTooltip = computed(() =>

@@ -21,7 +21,6 @@ import {
 import {
 	Avatar,
 	Button,
-	type ButtonMenuOption,
 	type ComboboxOption,
 	commonMessages,
 	ConfirmModal,
@@ -58,6 +57,8 @@ import {
 	import_screenshot_groups,
 	type InstanceScreenshot,
 	list_all_screenshots,
+	list_screenshots,
+	list_synced_screenshots,
 	move_screenshots,
 	open_screenshot,
 	rename_screenshot_group,
@@ -70,10 +71,8 @@ import {
 import { MAX_INSTANCE_GROUP_NAME_LENGTH } from '@/helpers/instance-groups'
 import {
 	instanceListQueryOptions,
-	instanceScreenshotsQueryOptions,
 	screenshotGroupsQueryOptions,
 	screenshotKeys,
-	syncedScreenshotsQueryOptions,
 } from '@/pages/instance/query-options'
 
 import ScreenshotDragGather from './drag-gather.vue'
@@ -319,12 +318,14 @@ const messages = defineMessages({
 	},
 })
 
-const screenshotsQuery = useQuery(
-	computed(() =>
-		props.instanceId
-			? instanceScreenshotsQueryOptions(props.instanceId)
-			: syncedScreenshotsQueryOptions(),
-	),
+const screenshotsQuery = useQuery<InstanceScreenshot[]>(
+	computed(() => {
+		const id = props.instanceId
+		return {
+			queryKey: id ? screenshotKeys.instance(id) : screenshotKeys.synced(),
+			queryFn: () => id ? list_screenshots(id) : list_synced_screenshots(),
+		}
+	}),
 )
 const instancesQuery = useQuery(instanceListQueryOptions())
 const screenshotGroupsQuery = useQuery(screenshotGroupsQueryOptions())
@@ -772,7 +773,7 @@ watch(
 
 useAppEvent('instance', (event) => {
 	if (event.event !== 'screenshots_updated') return
-	void invalidateScreenshots([event.instance_id])
+	if (event.instance_id) void invalidateScreenshots([event.instance_id])
 })
 
 function getSelectionKey(screenshot: InstanceScreenshot) {
@@ -1053,7 +1054,7 @@ function requestDelete(screenshot: InstanceScreenshot, fromPreview = false) {
 
 function showScreenshotOptions(screenshot: InstanceScreenshot, event: MouseEvent) {
 	screenshotOptionsTarget.value = screenshot
-	const options: ButtonMenuOption[] = [
+	const options = [
 		...(event.type === 'contextmenu'
 			? [
 					{

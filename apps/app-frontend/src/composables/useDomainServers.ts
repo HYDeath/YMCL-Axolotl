@@ -2,7 +2,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { computed, onMounted, onScopeDispose, ref, watch } from 'vue'
 
 import { list } from '@/helpers/instance'
-import { PERSONAL_DOMAIN_ID, ymcl, ymclErrorMessage } from '@/helpers/ymcl'
+import { PERSONAL_DOMAIN_ID, ymclErrorMessage, type YmclJoinPreview } from '@/helpers/ymcl'
 import { useYmclStore } from '@/store/ymcl'
 import { useDomainPacks } from '@/composables/useDomainPacks'
 
@@ -73,17 +73,8 @@ interface ServerOption {
 	binding?: {
 		packId?: string
 		mcVersion?: string | null
+		optionalPackId?: string | null
 	} | null
-}
-
-interface PackPreview {
-	available: boolean
-	reason?: string | null
-	server_id?: string | null
-	pack_id?: string | null
-	target_version?: string | null
-	required_version?: string | null
-	season_name?: string | null
 }
 
 interface YapServerRecord {
@@ -157,13 +148,6 @@ function normalizeStatus(value: unknown): DomainServerRow['status'] {
 	return 'unknown'
 }
 
-function formatAddress(host: string, port?: number | string | null): string {
-	if (!host) return ''
-	const parsed = typeof port === 'string' ? Number(port) : port
-	if (parsed == null || !Number.isFinite(parsed) || parsed === 25565) return host
-	return `${host}:${parsed}`
-}
-
 function matchYapRecord(
 	server: ServerOption,
 	records: YapServerRecord[],
@@ -171,7 +155,7 @@ function matchYapRecord(
 	const address = server.mcAddress?.trim().toLowerCase()
 	return records.find((record) => {
 		const id = asString(record.id) ?? asString(record.serverId)
-		if (id && id === server.serverId) return true
+		if (id) return id === server.serverId
 		const recordAddress = asString(record.address)?.trim().toLowerCase()
 		if (address && recordAddress && recordAddress === address) return true
 		return false
@@ -179,7 +163,7 @@ function matchYapRecord(
 }
 
 export function useDomainServers() {
-	const packsApi = useDomainPacks()
+	const packsApi = useDomainPacks(false)
 	const ymclStore = useYmclStore()
 
 	const loading = ref(false)
@@ -227,11 +211,11 @@ export function useDomainServers() {
 		}
 	}
 
-	async function loadPackPreviews(bound: ServerOption[]): Promise<Map<string, PackPreview>> {
+	async function loadPackPreviews(bound: ServerOption[]): Promise<Map<string, YmclJoinPreview>> {
 		const previews = await Promise.all(
 			bound.map(async (server) => {
 				try {
-					const preview = await invoke<PackPreview>('plugin:ymcl|ymcl_join_preview', {
+					const preview = await invoke<YmclJoinPreview>('plugin:ymcl|ymcl_join_preview', {
 						serverId: server.serverId,
 					})
 					return [server.serverId, preview] as const
@@ -240,41 +224,7 @@ export function useDomainServers() {
 				}
 			}),
 		)
-		return new Map(previews.filter((entry): entry is readonly [string, PackPreview] => !!entry[1]))
-	}
-
-	async function loadInstalls(): Promise<Map<string, DomainServerInstall>> {
-		const byPack = packsApi.installsByPack.value
-		const byServer = new Map<string, DomainServerInstall>()
-		for (const installs of byPack.values()) {
-			for (const install of installs) {
-				if (install.serverId && !byServer.has(install.serverId)) {
-					byServer.set(install.serverId, install)
-				}
-			}
-		}
-		// Pack-id matching is the primary identity; also scan local instances when
-		// the shared pack map is empty (first paint / personal cache miss).
-		if (byServer.size === 0) {
-			const instances = await list().catch(() => [])
-			for (const instance of instances) {
-				try {
-					const check = await ymcl.preLaunchCheck(instance.id)
-					if (!check.managed || !check.server_id) continue
-					if (byServer.has(check.server_id)) continue
-					byServer.set(check.server_id, {
-						packId: check.pack_id ?? '',
-						serverId: check.server_id,
-						instanceId: instance.id,
-						instanceName: instance.name,
-						currentVersion: check.current_version ?? '',
-					})
-				} catch {
-					// Unmanaged or unreadable instance: skip.
-				}
-			}
-		}
-		return byServer
+		return new Map(previews.filter((entry): entry is readonly [string, YmclJoinPreview] => !!entry[1]))
 	}
 
 	function applyYapRecord(row: DomainServerRow, record: YapServerRecord | undefined) {
@@ -345,7 +295,7 @@ export function useDomainServers() {
 			servers.value = []
 			loadedScope = scope
 		}
-		if (!hasDomainFace.value) {
+		if (!hasDomainFace.value || ymclStore.loginRequired) {
 			servers.value = []
 			loadError.value = ''
 			loading.value = false
@@ -354,15 +304,12 @@ export function useDomainServers() {
 		loading.value = true
 		loadError.value = ''
 		try {
-			// Keep the shared pack catalog warm so install identity matches the library.
-			await packsApi.refresh()
-			if (!current()) return
 			const rawServers = await invoke<ServerOption[]>('plugin:ymcl|ymcl_mip_servers')
 			if (!current()) return
-			const bound = rawServers.filter((server) => !!server.binding?.packId)
-			const [previews, installs, yapRecords] = await Promise.all([
+			const bound = rawServers.filter((server) => server.binding?.packId || server.binding?.optionalPackId)
+			const [previews, instances, yapRecords] = await Promise.all([
 				loadPackPreviews(bound),
-				loadInstalls(),
+				list().catch(() => []),
 				loadYapEnrichment(),
 			])
 			if (!current()) return
@@ -374,13 +321,19 @@ export function useDomainServers() {
 				const packId = server.binding?.packId || preview?.pack_id || undefined
 				const targetVersion = preview?.target_version ?? undefined
 				const requiredVersion = preview?.required_version ?? server.binding?.mcVersion ?? undefined
-				const install = installs.get(server.serverId)
+				const installed = preview?.installed
+				const instance = instances.find((item) => item.id === installed?.instance_id)
+				const install = installed && instance && installed.pack_id === packId && preview?.server_id === server.serverId
+					? {
+							packId: installed.pack_id,
+							serverId: server.serverId,
+							instanceId: instance.id,
+							instanceName: instance.name,
+							currentVersion: installed.version ?? '',
+						}
+					: undefined
 				const hasPack = !!packId
-				const hasUpdate =
-					!!install &&
-					hasPack &&
-					(install.packId !== packId ||
-						(!!targetVersion && install.currentVersion !== targetVersion))
+				const hasUpdate = !!install && !!targetVersion && install.currentVersion !== targetVersion
 
 				const row: DomainServerRow = {
 					serverId: server.serverId,
@@ -397,22 +350,11 @@ export function useDomainServers() {
 					...(install ? { install } : {}),
 					hasUpdate,
 					players: [],
-					available: preview ? preview.available : true,
+					available: preview ? preview.available : !hasPack,
 					...(preview?.reason ? { unavailableReason: preview.reason } : {}),
 				}
 
 				applyMipEndpoints(row, server)
-
-				// Bound packs need a successful preview to expose a resolvable version;
-				// unbound servers still list from the MIP face alone.
-				if (
-					bound.some((item) => item.serverId === server.serverId) &&
-					preview &&
-					!preview.available
-				) {
-					row.available = false
-					row.unavailableReason = preview.reason ?? undefined
-				}
 
 				applyYapRecord(row, matchYapRecord(server, yapRecords))
 				return row

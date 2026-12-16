@@ -85,9 +85,9 @@ const messages = defineMessages({
 })
 
 const settings = ref(await getSettings())
-const options = ref<FeatureFlag[]>(Object.keys(DEFAULT_FEATURE_FLAGS))
+const options = ref<FeatureFlag[]>(Object.keys(DEFAULT_FEATURE_FLAGS) as FeatureFlag[])
 
-function setFeatureFlag(key: string, value: boolean) {
+function setFeatureFlag(key: FeatureFlag, value: boolean) {
 	themeStore.featureFlags[key] = value
 	settings.value.feature_flags[key] = value
 }

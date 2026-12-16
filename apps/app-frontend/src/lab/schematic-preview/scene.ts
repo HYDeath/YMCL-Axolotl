@@ -70,7 +70,7 @@ export class SchematicPreviewScene {
 	private readonly resizeObserver: ResizeObserver
 	private readonly onSelect: SceneOptions['onSelect']
 	private readonly onFocus: SceneOptions['onFocus']
-	private activeCamera: THREE.Camera = this.perspectiveCamera
+	private activeCamera: THREE.OrthographicCamera | THREE.PerspectiveCamera = this.perspectiveCamera
 	private projection: Projection = 'perspective'
 	private opaqueMaterial = this.createMaterial(false)
 	private translucentMaterial = this.createMaterial(true)
@@ -819,7 +819,7 @@ export class SchematicPreviewScene {
 			if (
 				!(item.object instanceof THREE.Mesh) ||
 				!item.object.visible ||
-				item.faceIndex === undefined
+				item.faceIndex == null
 			) {
 				return false
 			}

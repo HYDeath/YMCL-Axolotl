@@ -42,6 +42,7 @@ export type WorldWithInstance = {
 } & World
 
 export type SingleplayerGameMode = 'survival' | 'creative' | 'adventure' | 'spectator'
+export type DesyncServerMode = 'keep_in_other_instances' | 'remove_from_other_instances'
 export type ServerPackStatus = 'enabled' | 'disabled' | 'prompt'
 export type WorldDifficulty = 'peaceful' | 'easy' | 'normal' | 'hard'
 

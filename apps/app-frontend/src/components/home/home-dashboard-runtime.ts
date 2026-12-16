@@ -59,7 +59,7 @@ export function provideHomeDashboardRuntime(handleError: ErrorHandler): HomeDash
 
 	async function refreshRunningInstances() {
 		try {
-			runningInstanceIds.value = (await get_all()).map((process) => process.instance_id)
+			runningInstanceIds.value = (await get_all()).map((process: { instance_id: string }) => process.instance_id)
 		} catch (error) {
 			handleError(error)
 		}

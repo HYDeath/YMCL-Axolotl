@@ -61,6 +61,18 @@ test('mixed media preserves old image configurations and video copy through norm
 	)
 })
 
+test('video posters survive repeated normalization and only accept shareable images', () => {
+	const home = normalizeDomainHomeLanding({
+		slides: [
+			{ video: '/movie.mp4', poster: ' /frame.webp ' },
+			{ video: '/stream.mp4', poster: 'file:///private.png' },
+			{ image: '/still.png', poster: '/other.png' },
+		],
+	})
+	assert.deepEqual(home.slides.map((slide) => slide.poster), ['/frame.webp', undefined, undefined])
+	assert.deepEqual(normalizeDomainHomeLanding(home), home)
+})
+
 test('shareable media supports remote and relative domain URLs', () => {
 	for (const url of [
 		'https://cdn.example/scene.webp',

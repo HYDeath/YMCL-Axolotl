@@ -24,6 +24,7 @@ const router = useRouter()
 const {
 	loading,
 	packs,
+	serverDiagnostics,
 	downloadingServer,
 	updatingInstance,
 	hasDomainFace,

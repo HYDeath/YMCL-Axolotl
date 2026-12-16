@@ -18,7 +18,7 @@ import {
 	validateSettingsSearchMappings,
 } from './settings-search-index.ts'
 
-const settingsComponentFiles = {
+const settingsComponentFiles: Record<string, readonly string[]> = {
 	interface: ['./AppearanceSettings.vue'],
 	'home-navigation': ['./AppearanceSettings.vue'],
 	'language-translation': ['./LanguageSettings.vue', './TranslationSettings.vue'],

@@ -65,7 +65,7 @@ defineSlots<{
 
 const { formatMessage } = useVIntl()
 const stackId = useId()
-const attrs = useAttrs()
+const attrs = useAttrs() as Record<string, unknown>
 
 const internalExpanded = ref(false)
 const isHovered = ref(false)

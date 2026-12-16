@@ -16,7 +16,7 @@ export interface ContentIdentityInput {
 
 export interface ContentIdentitySnapshotItem {
 	projectType: string
-	provider: ContentIdentityProvider | null
+	provider: ContentIdentityProvider | 'mcarchive' | null
 	providerProjectId: string | null
 	expectedRelativePath: string
 	content: {
@@ -87,7 +87,7 @@ export function contentIdentityInputsFromSnapshot(
 	const inputs: ContentIdentityInput[] = []
 	for (const item of items) {
 		const references = new Map<string, { provider: ContentIdentityProvider; projectId: string }>()
-		if (item.provider && item.providerProjectId) {
+		if (item.provider && item.provider !== 'mcarchive' && item.providerProjectId) {
 			const reference = { provider: item.provider, projectId: item.providerProjectId }
 			references.set(`${reference.provider}:${reference.projectId}`, reference)
 		}

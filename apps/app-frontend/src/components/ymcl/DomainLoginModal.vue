@@ -9,7 +9,7 @@ import {
 	StyledInput,
 	useVIntl,
 } from '@modrinth/ui'
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
 
 import { ymcl, ymclErrorMessage, type YmclExternalProvider } from '@/helpers/ymcl'
 import { useYmclStore } from '@/store/ymcl'
@@ -46,7 +46,10 @@ const step = ref<'form' | 'profiles' | 'character'>('form')
 const mode = ref<'login' | 'register'>('login')
 const pendingProfiles = ref<YggProfile[]>([])
 const externalProviders = ref<YmclExternalProvider[]>([])
+const providerLookupFailed = ref(false)
+const loadingProviders = ref(false)
 const oauthInFlight = ref(false)
+let externalInFlight = false
 /**
  * Bumped on cancel/close so an in-flight login that lands later (its HTTP
  * request cannot be aborted) silently discards instead of repopulating a
@@ -57,11 +60,14 @@ let attemptId = 0
 const domainName = computed(() => ymclStore.activeDomain?.display_name ?? '')
 const auth = computed(() => ymclStore.activeDomain?.capabilities?.auth)
 const authMethods = computed(() => auth.value?.methods ?? [])
+const hasPassword = computed(() =>
+	auth.value?.methods == null || authMethods.value.some((method) => method.type === 'password'),
+)
 const hasOauth = computed(() =>
 	authMethods.value.some((method) => method.type === 'oauth-web'),
 )
 const registrationEnabled = computed(
-	() => auth.value?.registration?.enabled !== false,
+	() => hasPassword.value && auth.value?.registration?.enabled !== false,
 )
 const formValid = computed(
 	() => username.value.trim().length > 0 && password.value.length > 0,
@@ -169,22 +175,52 @@ const messages = defineMessages({
 		id: 'app.ymcl.domain-login.external.pending',
 		defaultMessage: '请在浏览器中完成第三方登录…',
 	},
-})
-
-onMounted(() => {
-	void loadExternalProviders()
+	providersUnavailable: {
+		id: 'app.ymcl.domain-login.providers-unavailable',
+		defaultMessage: '暂时无法从官网读取登录方式。',
+	},
+	qqDescription: {
+		id: 'app.ymcl.domain-login.qq-description',
+		defaultMessage: '在浏览器中完成 QQ 授权，启动器会自动关联你的游戏角色。',
+	},
+	qqSessionFailed: {
+		id: 'app.ymcl.domain-login.qq-session-failed',
+		defaultMessage: 'QQ 已授权，启动器未能建立会话。请检查网络，或联系服主确认启动器访问权限。',
+	},
 })
 
 async function loadExternalProviders() {
+	const id = attemptId
+	const domainId = ymclStore.activeDomainId
+	const isCurrent = () => id === attemptId && domainId === ymclStore.activeDomainId
+	externalProviders.value = []
+	providerLookupFailed.value = false
+	loadingProviders.value = true
 	try {
-		externalProviders.value = await ymcl.externalProviders(ymclStore.activeDomainId)
+		const providers = await ymcl.externalProviders(domainId)
+		if (isCurrent()) {
+			externalProviders.value = providers
+			providerLookupFailed.value = !providers.length && !hasPassword.value && !hasOauth.value
+		}
 	} catch {
-		externalProviders.value = []
+		if (isCurrent()) providerLookupFailed.value = true
+	} finally {
+		if (isCurrent()) loadingProviders.value = false
 	}
 }
 
-function show() {
+function invalidateAttempt() {
 	attemptId += 1
+	if (externalInFlight) {
+		externalInFlight = false
+		ymclStore.cancelExternalLogin()
+	}
+}
+
+onBeforeUnmount(invalidateAttempt)
+
+function show() {
+	invalidateAttempt()
 	username.value = ''
 	password.value = ''
 	email.value = ''
@@ -196,7 +232,12 @@ function show() {
 	pendingProfiles.value = []
 	oauthInFlight.value = false
 	busy.value = false
-	void loadExternalProviders()
+	loadingProviders.value = false
+	providerLookupFailed.value = false
+	externalProviders.value = []
+	if (auth.value?.methods == null || authMethods.value.some((method) => method.type === 'external')) {
+		void loadExternalProviders()
+	}
 	modal.value?.show()
 }
 
@@ -204,7 +245,7 @@ function show() {
  * flow additionally stops the backend loopback listener so it does not keep
  * waiting out its timeout window. */
 async function cancel() {
-	attemptId += 1
+	invalidateAttempt()
 	if (oauthInFlight.value) {
 		oauthInFlight.value = false
 		ymcl.oauthCancel().catch(() => {})
@@ -382,16 +423,22 @@ async function signInWithExternal(provider: string, loginType?: string) {
 	error.value = null
 	notice.value = formatMessage(messages.externalPending)
 	busy.value = true
+	externalInFlight = true
 	const id = ++attemptId
 	try {
 		const poll = await ymclStore.externalLogin(provider, loginType)
-		if (id !== attemptId) return
-		if (poll?.status === 'completed') {
+		if (id !== attemptId || !poll) return
+		notice.value = null
+		if (poll.status === 'completed') {
 			await linkYggProfile(id)
 			return
 		}
-		if (poll?.status === 'bind_required') {
-			error.value = '该第三方账号尚未绑定域账号，请先在站点完成绑定'
+		if (poll.status === 'bind_required') {
+			error.value = '请先在官网完成账号绑定，再回到启动器登录。'
+			return
+		}
+		if (poll.status === 'session_failed') {
+			error.value = formatMessage(messages.qqSessionFailed)
 			return
 		}
 		error.value = '第三方登录未完成或已超时'
@@ -399,8 +446,9 @@ async function signInWithExternal(provider: string, loginType?: string) {
 		if (id === attemptId) error.value = ymclErrorMessage(err)
 	} finally {
 		if (id === attemptId) {
+			externalInFlight = false
 			busy.value = false
-			notice.value = null
+			if (notice.value === formatMessage(messages.externalPending)) notice.value = null
 		}
 	}
 }
@@ -413,25 +461,27 @@ function externalTypeLabel(type: string): string {
 
 /** 每个 provider 展开成「provider × 平台」按钮列表；types 缺失时退回单按钮。 */
 const externalButtons = computed(() =>
-	externalProviders.value.flatMap((provider) =>
-		provider.types?.length
-			? provider.types.map((type) => ({
-					key: `${provider.code}:${type}`,
-					code: provider.code,
-					type,
-					label: externalTypeLabel(type),
-					icon: provider.icon ?? null,
-				}))
-			: [
-					{
-						key: provider.code,
-						code: provider.code,
-						type: undefined,
-						label: provider.name ?? provider.code,
-						icon: provider.icon ?? null,
-					},
-				],
-	),
+	externalProviders.value.flatMap((provider) => {
+		const types = provider.types?.length ? provider.types : [undefined]
+		return types.map((type) => ({
+			key: type ? `${provider.code}:${type}` : provider.code,
+			code: provider.code,
+			type,
+			label:
+				type && type.toLowerCase() !== 'oauth2'
+					? externalTypeLabel(type)
+					: provider.name || provider.code,
+			icon: provider.icon ?? null,
+		}))
+	}),
+)
+
+const qqOnly = computed(
+	() =>
+		!hasPassword.value &&
+		!hasOauth.value &&
+		externalButtons.value.length === 1 &&
+		externalButtons.value[0].code === 'qq-oauth',
 )
 
 defineExpose({ show })
@@ -448,13 +498,13 @@ defineExpose({ show })
 		:disable-close="busy"
 		max-width="420px"
 	>
-		<div class="flex min-w-[22rem] flex-col gap-4">
+		<div class="flex min-w-0 flex-col gap-4">
 			<template v-if="step === 'form'">
 				<p class="m-0 text-secondary">
 					{{
 						mode === 'register'
 							? formatMessage(messages.registerDescription)
-							: formatMessage(messages.description)
+							: formatMessage(qqOnly ? messages.qqDescription : messages.description)
 					}}
 				</p>
 
@@ -471,7 +521,7 @@ defineExpose({ show })
 					</ButtonStyled>
 				</div>
 
-				<label class="flex flex-col gap-2 font-semibold">
+				<label v-if="hasPassword" class="flex flex-col gap-2 font-semibold">
 					{{ formatMessage(messages.usernameLabel) }}
 					<StyledInput
 						v-model="username"
@@ -493,7 +543,7 @@ defineExpose({ show })
 						@keyup.enter="submitRegister"
 					/>
 				</label>
-				<label class="flex flex-col gap-2 font-semibold">
+				<label v-if="hasPassword" class="flex flex-col gap-2 font-semibold">
 					{{ formatMessage(messages.passwordLabel) }}
 					<StyledInput
 						v-model="password"
@@ -504,8 +554,8 @@ defineExpose({ show })
 						@keyup.enter="mode === 'register' ? submitRegister() : submit()"
 					/>
 				</label>
-				<div class="flex flex-wrap items-center gap-2">
-					<ButtonStyled color="brand">
+				<div v-if="hasPassword || hasOauth" class="flex flex-wrap items-center gap-2">
+					<ButtonStyled v-if="hasPassword" color="brand">
 						<button
 							v-if="mode === 'login'"
 							:disabled="busy || !formValid"
@@ -533,24 +583,43 @@ defineExpose({ show })
 					</ButtonStyled>
 				</div>
 
-				<div v-if="mode === 'login' && externalButtons.length" class="flex flex-col gap-2">
+				<p v-if="mode === 'login' && loadingProviders" role="status" class="m-0">
+					<SpinnerIcon class="size-4 animate-spin motion-reduce:animate-none" />
+				</p>
+				<div
+					v-else-if="mode === 'login' && providerLookupFailed"
+					role="alert"
+					class="flex flex-wrap items-center justify-between gap-3"
+				>
+					<span>{{ formatMessage(messages.providersUnavailable) }}</span>
+					<ButtonStyled type="standard">
+						<button type="button" :disabled="busy" @click="loadExternalProviders">
+							{{ formatMessage(commonMessages.retryButton) }}
+						</button>
+					</ButtonStyled>
+				</div>
+				<div v-if="mode === 'login'" class="flex flex-col gap-2">
 					<ButtonStyled
 						v-for="button in externalButtons"
 						:key="button.key"
-						type="standard"
+						:color="hasPassword ? 'standard' : 'brand'"
 					>
 						<button
 							:disabled="busy"
 							@click="signInWithExternal(button.code, button.type)"
 						>
+							<SpinnerIcon v-if="busy && qqOnly" class="animate-spin motion-reduce:animate-none" />
 							<img
-								v-if="button.icon"
+								v-else-if="button.icon"
 								:src="button.icon"
 								alt=""
 								class="h-4 w-4 object-contain"
 							/>
 							使用 {{ button.label }} 登录
 						</button>
+					</ButtonStyled>
+					<ButtonStyled v-if="!hasPassword && !hasOauth" type="standard">
+						<button type="button" @click="cancel">{{ formatMessage(commonMessages.cancelButton) }}</button>
 					</ButtonStyled>
 				</div>
 			</template>
@@ -587,7 +656,7 @@ defineExpose({ show })
 						:disabled="busy"
 						:placeholder="formatMessage(messages.characterNamePlaceholder)"
 						autocomplete="off"
-						spellcheck="false"
+						:spellcheck="false"
 						wrapper-class="w-full"
 						@keyup.enter="createCharacter"
 					/>

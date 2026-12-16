@@ -156,7 +156,7 @@ const MAX_CANDIDATE_TERMINAL_ROWS = 8192
 let terminalRows = TERMINAL_ROWS
 let candidateConfirmationPending = false
 let suppressCompositionEnter = false
-let compositionEnterTimer: ReturnType<typeof setTimeout> | null = null
+let compositionEnterTimer: number | null = null
 let compositionSelection: { start: number; end: number } | null = null
 
 const { formatMessage } = useVIntl()

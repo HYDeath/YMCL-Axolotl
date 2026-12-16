@@ -81,7 +81,7 @@ export async function delete_yggdrasil_password(apiRoot, login) {
  * Creates and selects a local Minecraft account.
  * @param {string} username
  * @param {string} [uuid] Custom UUID as 32 hexadecimal characters, with or without hyphens
- * @returns {Promise<Credential>}
+ * @returns {Promise<{ account_id: string, account_type: "offline", profile: { id: string, name: string } }>}
  */
 export async function add_offline_user(username, uuid) {
 	return await invoke('plugin:auth|add_offline_user', {
@@ -116,7 +116,12 @@ export async function remove_user(user) {
 
 /**
  * Returns a list of users
- * @returns {Promise<Credential[]>}
+ * @returns {Promise<Array<{
+ *   account_id: string,
+ *   account_type: 'microsoft' | 'offline' | 'yggdrasil',
+ *   profile: { id: string, name: string },
+ *   yggdrasil?: { api_root: string }
+ * }>>}
  */
 export async function users(offlineMode = false) {
 	return await invoke('plugin:auth|get_users', { offlineMode })

@@ -185,8 +185,10 @@ const accountsCard = inject<Ref<InstanceType<typeof AccountsCard> | null>>(
 	'accountsCard',
 	ref(null),
 )
-const playerName = computed(() => accountsCard.value?.selectedProfile?.name ?? null)
 const ymclStore = useYmclStore()
+const playerName = computed(() =>
+	ymclStore.loginRequired ? null : accountsCard.value?.selectedProfile?.name ?? null,
+)
 const homeSession = useDomainHomeSession()
 const homeSessionUserId = computed(() =>
 	ymclStore.session?.domain_id === ymclStore.activeDomainId
@@ -280,6 +282,11 @@ const renderedDashboard = computed(() => {
 	}
 })
 const dashboardConfig = ref<HomeDashboardConfig | null>(null)
+const hasHomeInformation = computed(
+	() =>
+		!ymclStore.loginRequired &&
+		(!!renderedDashboard.value?.widgets.length || canEditOwnHome.value || canManageDomainLayout.value),
+)
 const dashboard = ref<InstanceType<typeof HomeDashboard>>()
 watch(
 	[
@@ -681,6 +688,7 @@ onUnmounted(() => {
 			:key="`${ymclStore.activeDomainId}:${ymclStore.session?.session.user_id ?? ''}`"
 			v-model:page="domainHomePage"
 			:config="domainLanding"
+			:has-information="hasHomeInformation"
 			:player-name="playerName"
 		>
 			<template

@@ -50,8 +50,8 @@ const colorTheme = defineMessages({
 	},
 })
 
-function asString(theme: T): string {
-	return theme
+function asString(theme: T): keyof typeof colorTheme {
+	return theme as keyof typeof colorTheme
 }
 
 function getPreviewClass(option: T): string {

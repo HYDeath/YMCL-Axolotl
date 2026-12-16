@@ -238,7 +238,7 @@ function downloadToastItems(item: PopupNotification): PopupNotificationProgressI
 					progress: item.progress ?? 0,
 					waiting: item.waiting ?? false,
 					showProgress: true,
-					progressType: 'percentage',
+					progressType: 'percentage' as const,
 				},
 			]
 

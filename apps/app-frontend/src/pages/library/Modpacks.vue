@@ -1,15 +1,11 @@
 <script setup lang="ts">
 import { computed, ref, watchEffect } from 'vue'
 
+import type { GameInstance } from '@/helpers/types'
 import GridDisplay from '@/components/GridDisplay.vue'
 import { get_project_v3_many } from '@/helpers/cache.js'
 
-const props = defineProps({
-	instances: {
-		type: Array,
-		required: true,
-	},
-})
+const props = defineProps<{ instances: GameInstance[] }>()
 
 const serverProjectIds = ref(new Set())
 

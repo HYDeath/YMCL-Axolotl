@@ -36,7 +36,7 @@ export interface BrowseManagerContext {
 	maxResults: Ref<number>
 	currentPage: Ref<number>
 	isServerType: ComputedRef<boolean>
-	effectiveLayout: ComputedRef<'list' | 'grid'>
+	effectiveLayout: ComputedRef<'list' | 'grid' | 'compact'>
 	deprioritizedTags: ComputedRef<string[]>
 	excludeLoaders: ComputedRef<boolean>
 	refreshSearch: () => Promise<void>

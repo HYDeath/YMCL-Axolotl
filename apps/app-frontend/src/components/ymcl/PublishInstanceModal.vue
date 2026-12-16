@@ -846,7 +846,7 @@ const FALLBACK_FILTERS: PublishFilters = {
 
 const publishFilters = ref<PublishFilters | null>(null)
 
-const contentFiles = ref<{ path: string; type: string; size?: number; modified?: number; count?: number }[]>([])
+const contentFiles = ref<{ path: string; type: 'file' | 'directory'; size?: number; modified?: number; count?: number }[]>([])
 const selectedContentPaths = ref<string[]>([])
 const contentTreeKey = ref(0)
 const contentLoadId = ref(0)
@@ -864,7 +864,7 @@ const selectedRecoverPaths = ref<string[]>([])
 const recoverItems = computed(() =>
 	(diff.value?.excluded_by_policy ?? []).map((entry) => ({
 		path: entry.path,
-		type: 'file',
+		type: 'file' as const,
 		size: entry.size ?? undefined,
 	})),
 )
@@ -984,7 +984,7 @@ async function initInitialContentTree(loadId: number, previousExcluded: string[]
 	}
 }
 
-async function buildContentItem(root: string, path: string): Promise<{ path: string; type: string; size?: number; modified?: number; count?: number }> {
+async function buildContentItem(root: string, path: string): Promise<{ path: string; type: 'file' | 'directory'; size?: number; modified?: number; count?: number }> {
 	const normalized = path.replaceAll('\\', '/')
 	try {
 		const entries = await readDir(await join(root, ...path.split(/[\\/]/)))
@@ -1133,7 +1133,7 @@ async function push() {
 			text: boundServer
 				? `${boundServer.name || boundServer.serverId} · ${publishedPackId} → ${version.value}`
 				: `${publishedPackId} → ${version.value}`,
-			type: bind ? 'success' : 'warn',
+			type: bind ? 'success' : 'warning',
 		})
 		console.debug('publish report', report)
 		pushing.value = false
@@ -1238,7 +1238,7 @@ defineExpose({
 							{{ formatMessage(messages.detailsTitle) }}
 						</p>
 						<ButtonStyled size="small" type="outlined">
-							<button :disabled="diffRows.length === 0" @click="showChanges">
+							<button :disabled="diffRows.length === 0" @click="showChanges()">
 								{{ formatMessage(messages.viewChanges) }}（{{ diffRows.length }}）
 							</button>
 						</ButtonStyled>

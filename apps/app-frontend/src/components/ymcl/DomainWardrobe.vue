@@ -303,7 +303,7 @@ async function toDataUrl(url: string): Promise<string> {
 /** Bakes proper 3D previews through the same shared WebGL pipeline the local
  * skin page uses (correct models, capes and shading — the hand-rolled 2D
  * composite it replaces rendered legacy textures wrong). */
-async function buildPreviews(wardrobe: YmclCloset, library: YmclLibraryEntry[]) {
+async function buildPreviews(wardrobe: Pick<YmclCloset, 'skins' | 'capes'>, library: YmclLibraryEntry[]) {
 	const mapped: { key: string; skin: Skin }[] = []
 
 	const mapSkin = (id: string, entry: YmclClosetSkin | YmclLibraryEntry) => {
@@ -452,7 +452,7 @@ async function loadLibrary(reset = false) {
 			}
 		}
 		capeDataUrls.value = capes
-		void buildPreviews(closet.value ?? ({ skins: [], capes: [] } as YmclCloset), result.items)
+		void buildPreviews(closet.value ?? { skins: [], capes: [] }, result.items)
 	} catch (error) {
 		addNotification({
 			type: 'error',

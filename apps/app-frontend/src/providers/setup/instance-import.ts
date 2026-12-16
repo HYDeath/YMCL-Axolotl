@@ -51,8 +51,9 @@ export function setupInstanceImportProvider(notificationManager: AbstractWebNoti
 		},
 		async getLoaderVersions(loader: string, gameVersion: string) {
 			const manifest = await get_loader_versions(loader, gameVersion)
-			const gameVersions = manifest?.gameVersions ?? manifest?.game_versions ?? []
-			const versionGroups = manifest?.versionGroups ?? manifest?.version_groups ?? []
+			type LoaderGroup = { id?: string; loaders?: Array<string | { id?: string }> }
+			const gameVersions: (LoaderGroup & { versionGroup?: string; loader_versions?: LoaderGroup['loaders'] })[] = manifest?.gameVersions ?? manifest?.game_versions ?? []
+			const versionGroups: LoaderGroup[] = manifest?.versionGroups ?? manifest?.version_groups ?? []
 			const entry = gameVersions.find(
 				(version) =>
 					(version.id ?? '').replace('${modrinth.gameVersion}', gameVersion) === gameVersion,
@@ -87,9 +88,9 @@ export function setupInstanceImportProvider(notificationManager: AbstractWebNoti
 							instanceName,
 							sel.symlink ?? false,
 							instancePath,
-							sel.gameVersion,
-							sel.loader,
-							sel.loaderVersion,
+							sel.gameVersion ?? undefined,
+							sel.loader ?? undefined,
+							sel.loaderVersion ?? undefined,
 							sel.gameDirOverride ?? null,
 						)
 						await wait_for_install_job(job.job_id)
@@ -106,8 +107,7 @@ export function setupInstanceImportProvider(notificationManager: AbstractWebNoti
 		async selectDirectories() {
 			const result = await open({ multiple: true, directory: true })
 			if (!result) return null
-			if (Array.isArray(result)) return result.map((p) => p.toString())
-			return [result.toString()]
+			return result
 		},
 	})
 }

@@ -10,6 +10,8 @@
  */
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 
+import { launcherSite } from '@/launcher-brand'
+
 export type YmclContentKind = 'guides' | 'updates' | 'online'
 
 /**
@@ -196,14 +198,14 @@ function pluginPrefixForContentBase(base: string) {
 	return API_PREFIX
 }
 
-/** Configured content distribution origin, or null when content distribution is off. */
-export function getYmclContentBaseUrl(): string | null {
-	return readEnv(import.meta.env.VITE_YMCL_CONTENT_URL)
+/** Use the launcher publisher's site, independent of the currently selected game domain. */
+export function getYmclContentBaseUrl(): string {
+	return readEnv(import.meta.env.VITE_YMCL_CONTENT_URL) ?? launcherSite
 }
 
 /**
  * YMCL 更新平台 API base（…/api/plugins/ymcl-content/v1/update）。
- * 优先级：VITE_YMCL_UPDATE_URL > VITE_YMCL_CONTENT_URL 推导 > YuDream 默认平台
+ * 优先级：VITE_YMCL_UPDATE_URL > VITE_YMCL_CONTENT_URL 推导 > 启动器官网
  */
 export function getYmclUpdateApiBase(): string | null {
 	const explicit = readEnv(import.meta.env.VITE_YMCL_UPDATE_URL)
@@ -213,7 +215,6 @@ export function getYmclUpdateApiBase(): string | null {
 		return `${trimTrailingSlash(explicit)}${pluginPrefixForContentBase(explicit)}${UPDATE_SUFFIX}`
 	}
 	const content = getYmclContentBaseUrl()
-	if (!content) return `https://www.yudream.online${API_PREFIX}${UPDATE_SUFFIX}`
 	if (isUpdateApiBase(content)) return trimTrailingSlash(content)
 	if (isPluginV1Base(content)) return `${trimTrailingSlash(content)}${UPDATE_SUFFIX}`
 	return `${trimTrailingSlash(content)}${pluginPrefixForContentBase(content)}${UPDATE_SUFFIX}`
@@ -418,5 +419,6 @@ export function getYmclChangelogUrl(releaseExternalUrl?: string | null): string 
 	if (releaseExternalUrl && typeof releaseExternalUrl === 'string' && releaseExternalUrl.trim()) {
 		return releaseExternalUrl.trim()
 	}
-	return getYmclSiteOrigin()
+	const site = getYmclSiteOrigin()
+	return site === launcherSite ? `${launcherSite}/changelog.html` : site
 }

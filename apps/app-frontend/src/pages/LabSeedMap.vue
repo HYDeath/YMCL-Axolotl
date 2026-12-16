@@ -190,9 +190,9 @@ const viewport = reactive({ width: 0, height: 0 })
 let activeTileRequests = 0
 const activeTileRequestsByEpoch = new Map<number, number>()
 let requestEpoch = 0
-let refreshTimer: ReturnType<typeof window.setTimeout> | undefined
-let saveTimer: ReturnType<typeof window.setTimeout> | undefined
-let longPressTimer: ReturnType<typeof window.setTimeout> | undefined
+let refreshTimer: number | undefined
+let saveTimer: number | undefined
+let longPressTimer: number | undefined
 let redrawFrame: number | undefined
 let panFrame: number | undefined
 let pendingPanCenter: { x: number; z: number } | undefined
@@ -203,16 +203,16 @@ let pinchDistance = 0
 let wheelMode: 'trackpad' | 'wheel' | undefined
 let wheelGestureStartedAt = 0
 let wheelDelta = 0
-let wheelTimer: ReturnType<typeof window.setTimeout> | undefined
-let trackpadTimer: ReturnType<typeof window.setTimeout> | undefined
+let wheelTimer: number | undefined
+let trackpadTimer: number | undefined
 let wheelAnchor = { x: 0, y: 0 }
 let suppressPointerSelection = false
 let centerOnNextSpawn = false
 let spawnContextKey = ''
 let pendingHistorySource: SeedMapHistorySource | null = null
 let pendingHistoryLabels: { instanceName?: string; worldName?: string } = {}
-let historyTimer: ReturnType<typeof window.setTimeout> | undefined
-let progressTimer: ReturnType<typeof window.setTimeout> | undefined
+let historyTimer: number | undefined
+let progressTimer: number | undefined
 let applyingSharedState = false
 let biomeLookupToken = 0
 
@@ -505,7 +505,7 @@ const availableVersions = computed(() =>
 		.filter((profile) => profile.edition === workspace.edition)
 		.map((profile) => profile.version),
 )
-const dimensions = computed(
+const dimensions = computed<readonly SeedMapDimension[]>(
 	() => selectedProfile.value?.dimensions ?? ['overworld', 'nether', 'end'],
 )
 const scale = computed(() => 4 ** workspace.zoom)
@@ -1046,7 +1046,7 @@ function screenToWorld(x: number, y: number) {
 	}
 }
 
-function tileKey(x: number, z: number, sourceScale = tileScale.value) {
+function tileKey(x: number, z: number, sourceScale: number = tileScale.value) {
 	return [
 		workspace.seed,
 		workspace.edition,
@@ -2058,7 +2058,7 @@ function clearOres() {
 
 function resetOres() {
 	const current = new Set(dimensionOres.value.map((ore) => ore.kind))
-	const defaultOre = workspace.dimension === 'nether' ? 'netherite' : 'diamond'
+	const defaultOre: SeedMapOreKind = workspace.dimension === 'nether' ? 'netherite' : 'diamond'
 	workspace.selectedOres = [
 		...workspace.selectedOres.filter((ore) => !current.has(ore)),
 		...(current.has(defaultOre) ? [defaultOre] : []),
@@ -3026,7 +3026,7 @@ function clampWorldCoordinate(value: number) {
 						:dimension="workspace.dimension"
 						:enabled="workspace.highlightBiomeEnabled"
 						:highlighted-biomes="workspace.highlightedBiomes"
-						:container="isFullscreen ? fullscreenContainer : undefined"
+						:container="isFullscreen ? (fullscreenContainer ?? undefined) : undefined"
 						@update:dimension="workspace.dimension = $event"
 						@update:enabled="workspace.highlightBiomeEnabled = $event"
 						@update:highlighted-biomes="workspace.highlightedBiomes = $event"

@@ -22,6 +22,7 @@ import {
 	type SimpleModeEntrance,
 	simpleModeHiddenRoutes,
 } from '@/helpers/ymcl-simple-mode'
+import { launcherSite } from '@/launcher-brand'
 
 interface YmclStoreState {
 	domains: YmclDomainSummary[]
@@ -32,6 +33,7 @@ interface YmclStoreState {
 	adding: boolean
 	loadingManifest: boolean
 	loggingIn: boolean
+	externalLoginId: number
 	/** Bumped on data-affecting push events; page hosts watch and re-pull. */
 	dataEpoch: number
 	/**
@@ -59,6 +61,7 @@ export const useYmclStore = defineStore('ymclStore', {
 		adding: false,
 		loadingManifest: false,
 		loggingIn: false,
+		externalLoginId: 0,
 		dataEpoch: 0,
 		loginPromptAt: 0,
 		unlockedSimpleModeDomains: [],
@@ -69,13 +72,11 @@ export const useYmclStore = defineStore('ymclStore', {
 		isPersonal: (state) => state.activeDomainId === PERSONAL_DOMAIN_ID,
 		activeDomain: (state) =>
 			state.domains.find((domain) => domain.id === state.activeDomainId) ?? null,
-		/**
-		 * True when the active domain demands authentication (YAP `auth.required`)
-		 * but no session is established: domain content is off-limits until the
-		 * sign-in dialog completes.
-		 */
+		isLauncherSite(): boolean {
+			return this.activeDomain?.origin === launcherSite
+		},
 		loginRequired(): boolean {
-			if (this.isPersonal || this.session) return false
+			if (this.isPersonal || this.session?.domain_id === this.activeDomainId) return false
 			return this.activeDomain?.capabilities?.auth?.required === true
 		},
 		/** Domain-controlled presentation policy. */
@@ -129,7 +130,9 @@ export const useYmclStore = defineStore('ymclStore', {
 		domainHomeLanding: (state) =>
 			normalizeDomainHomeLanding((state.manifest?.home as YmclHomeProfile | undefined)?.landing),
 		showDomainLanding(): boolean {
-			return !this.isPersonal && !this.loginRequired && this.domainHomeLanding.enabled
+			return (
+				!this.isPersonal && this.domainHomeLanding.enabled && (this.isLauncherSite || !this.loginRequired)
+			)
 		},
 		/**
 		 * Domain-hosted home layout (YAP §6.5 home capability) mapped onto the
@@ -163,7 +166,21 @@ export const useYmclStore = defineStore('ymclStore', {
 		setManifest(manifest: YmclManifest | null) {
 			this.manifest = normalizeYmclManifest(manifest)
 		},
-		async init() {
+		async fetchManifestWithIdentity() {
+			const epoch = this.domainEpoch
+			const requestId = this.activationRequestId
+			const domainId = this.activeDomainId
+			const fresh = await ymcl.refreshManifest().catch(() => null)
+			const isCurrent = () => epoch === this.domainEpoch && requestId === this.activationRequestId
+			if (!fresh || !this.activeDomain || !isCurrent()) return fresh
+			// The native refresh also writes the current logo and auth policy to SQLite.
+			const state = await ymcl.domainsState().catch(() => null)
+			if (state?.active_domain_id === domainId && isCurrent()) {
+				this.domains = state.domains
+			}
+			return fresh
+		},
+		async init(firstRun = false) {
 			if (this.initialized) return
 			const requestId = this.activationRequestId
 			const [domainState, unlocked] = await Promise.all([
@@ -175,10 +192,22 @@ export const useYmclStore = defineStore('ymclStore', {
 			]
 			if (requestId !== this.activationRequestId) return
 			if (domainState) this.applyDomainsState(domainState)
+			// Bootstrap a new installation only. Respect later switches to the personal domain.
+			if (firstRun && domainState && this.isPersonal && this.domains.every((d) => d.is_personal)) {
+				const added = await ymcl.addDomain(launcherSite).catch(() => null)
+				if (requestId !== this.activationRequestId) return
+				if (added) this.applyDomainsState(added)
+				const site = this.domains.find((d) => d.origin === launcherSite)
+				if (site && this.isPersonal) {
+					const activated = await ymcl.activateDomain(site.id).catch(() => null)
+					if (requestId !== this.activationRequestId) return
+					if (activated) this.applyDomainsState(activated)
+				}
+			}
 			const epoch = this.domainEpoch
 			const isCurrent = () => epoch === this.domainEpoch && requestId === this.activationRequestId
 			if (this.activeDomainId && this.activeDomainId !== PERSONAL_DOMAIN_ID) {
-				const fresh = await ymcl.refreshManifest().catch(() => null)
+				const fresh = await this.fetchManifestWithIdentity()
 				if (!isCurrent()) return
 				const manifest = fresh ?? (await ymcl.manifest().catch(() => null))
 				if (!isCurrent()) return
@@ -194,10 +223,11 @@ export const useYmclStore = defineStore('ymclStore', {
 				this.session = session
 			}
 			this.initialized = true
-			this.requireLogin(true)
+			if (!this.showDomainLanding) this.requireLogin(true)
 		},
 		applyDomainsState(domainState: YmclDomainsState) {
 			if (this.activeDomainId !== domainState.active_domain_id) {
+				this.cancelExternalLogin()
 				this.domainEpoch += 1
 				this.setManifest(null)
 				this.session = null
@@ -216,10 +246,8 @@ export const useYmclStore = defineStore('ymclStore', {
 			if (!force && now - this.loginPromptAt < 3000) return
 			this.loginPromptAt = now
 		},
-		/** Kicks back to the personal domain when a domain was dismissed while
-		 * still unauthenticated — no domain access without a session. */
 		async leaveDomainIfLoginRequired() {
-			if (this.loginRequired) await this.activateDomain(PERSONAL_DOMAIN_ID)
+			if (this.loginRequired && !this.showDomainLanding) await this.activateDomain(PERSONAL_DOMAIN_ID)
 		},
 		async addDomain(origin: string) {
 			this.adding = true
@@ -227,8 +255,6 @@ export const useYmclStore = defineStore('ymclStore', {
 				const known = new Set(this.domains.map((domain) => domain.id))
 				this.applyDomainsState(await ymcl.addDomain(origin))
 				const added = this.domains.find((domain) => !known.has(domain.id) && !domain.is_personal)
-				// Switch straight into the new domain; activateDomain then pops
-				// the sign-in dialog because the fresh domain has no session.
 				if (added) await this.activateDomain(added.id)
 			} finally {
 				this.adding = false
@@ -259,13 +285,13 @@ export const useYmclStore = defineStore('ymclStore', {
 				if (id === PERSONAL_DOMAIN_ID) {
 					this.setManifest(null)
 				} else {
-					const fresh = await ymcl.refreshManifest().catch(() => null)
+					const fresh = await this.fetchManifestWithIdentity()
 					if (!isCurrent()) return
 					const manifest = fresh ?? (await ymcl.manifest().catch(() => null))
 					if (!isCurrent()) return
 					this.setManifest(manifest)
 				}
-				this.requireLogin(true)
+				if (!this.showDomainLanding) this.requireLogin(true)
 			} finally {
 				if (requestId === this.activationRequestId) this.loadingManifest = false
 			}
@@ -312,7 +338,7 @@ export const useYmclStore = defineStore('ymclStore', {
 			const domainId = this.activeDomainId
 			this.loadingManifest = true
 			try {
-				const next = await ymcl.refreshManifest().catch(() => null)
+				const next = await this.fetchManifestWithIdentity()
 				if (epoch === this.domainEpoch && domainId === this.activeDomainId)
 					this.setManifest(next ?? this.manifest)
 			} finally {
@@ -360,6 +386,10 @@ export const useYmclStore = defineStore('ymclStore', {
 				this.loggingIn = false
 			}
 		},
+		cancelExternalLogin() {
+			this.externalLoginId += 1
+			this.loggingIn = false
+		},
 		/**
 		 * Runs an external third-party login to completion: begin (opens the
 		 * browser on the Rust side), then polls until completed/expired or
@@ -369,37 +399,50 @@ export const useYmclStore = defineStore('ymclStore', {
 			provider: string,
 			loginType?: string,
 		): Promise<YmclExternalPoll | null> {
+			const domainId = this.activeDomainId
+			const id = ++this.externalLoginId
+			const isCurrent = () => id === this.externalLoginId && domainId === this.activeDomainId
 			this.loggingIn = true
 			try {
-				const flow = await ymcl.externalBegin(
-					this.activeDomainId,
-					provider,
-					loginType,
-				)
+				const flow = await ymcl.externalBegin(domainId, provider, loginType)
 				const deadline = Date.now() + EXTERNAL_POLL_MAX_MS
-				while (Date.now() < deadline) {
+				while (isCurrent() && Date.now() < deadline) {
 					await new Promise((resolve) => setTimeout(resolve, EXTERNAL_POLL_INTERVAL_MS))
-					const poll = await ymcl.externalPoll(this.activeDomainId, provider, flow.flow_id)
-					if (poll.status === 'completed' && poll.access_token) {
-						this.session = await ymcl.externalFinish(
-							this.activeDomainId,
+					if (!isCurrent()) return null
+					const poll = await ymcl.externalPoll(domainId, provider, flow.flow_id)
+					if (!isCurrent()) return null
+					if (poll.status === 'pending') continue
+					if (poll.status !== 'completed') return poll
+					if (!poll.access_token) return { status: 'error' }
+					let session: YmclStoredSession
+					try {
+						session = await ymcl.externalFinish(
+							domainId,
 							poll.access_token,
 							poll.refresh_token ?? null,
 							poll.expires_in ?? null,
 						)
-						return poll
+					} catch (err) {
+						if (!isCurrent()) return null
+						if (provider === 'qq-oauth') return { status: 'session_failed' }
+						throw err
 					}
-					if (poll.status === 'expired') return poll
+					if (!isCurrent()) return null
+					this.session = session
+					await this.refreshManifest()
+					return isCurrent() ? poll : null
 				}
-				return { status: 'expired' }
+				return isCurrent() ? { status: 'expired' } : null
 			} finally {
-				this.loggingIn = false
+				if (isCurrent()) this.loggingIn = false
 			}
 		},
 		async logout() {
+			this.cancelExternalLogin()
 			await ymcl.logout(this.activeDomainId)
 			this.session = null
-			this.requireLogin(true)
+			if (this.isLauncherSite) await this.refreshManifest()
+			if (!this.showDomainLanding) this.requireLogin(true)
 		},
 		async switchDepartment(deptId: string) {
 			if (!this.session) return

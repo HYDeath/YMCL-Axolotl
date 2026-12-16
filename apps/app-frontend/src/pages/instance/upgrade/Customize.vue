@@ -187,7 +187,7 @@
 							:model-value="draftChoice(item.contentId)"
 							:name="`custom-${item.contentId}`"
 							:options="constraintOptions(item)"
-							:display-name="(value) => constraintOptionLabel(item, String(value))"
+							:display-name="(value: unknown) => constraintOptionLabel(item, String(value))"
 							:disabled="requestBusy"
 							@update:model-value="setDraftChoice(item, String($event))"
 						/>

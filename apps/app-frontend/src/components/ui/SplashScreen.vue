@@ -5,13 +5,12 @@
 				class="absolute h-screen w-full flex flex-col justify-center items-center gap-4 z-[9998]"
 				data-tauri-drag-region
 			>
-				<img class="app-logo" src="@/assets/axolotl.png" alt="YMCL (YuDream Launcher)" />
-				<ProgressBar class="max-w-xs" :progress="Math.min(loadingProgress, 100)" />
-				<span v-if="message">{{ message }}</span>
+				<img class="app-logo" src="@/assets/xuanji.png" alt="" />
+				<h1 data-tauri-drag-region>{{ launcherName }}</h1>
+				<ProgressBar class="splash-progress" :progress="Math.min(loadingProgress, 100)" />
+				<span v-if="message" class="text-white">{{ message }}</span>
 			</div>
 			<div class="gradient-bg" data-tauri-drag-region></div>
-			<div class="cube-bg"></div>
-			<div class="absolute top-0 left-0 w-full h-full bg-bg z-[9995]"></div>
 		</div>
 	</Transition>
 </template>
@@ -22,6 +21,7 @@ import { ref, watch } from 'vue'
 
 import ProgressBar from '@/components/ui/ProgressBar.vue'
 import { loading_listener } from '@/helpers/events.js'
+import { launcherName } from '@/launcher-brand'
 
 const doneLoading = ref(false)
 const loadingProgress = ref(0)
@@ -104,9 +104,27 @@ loading_listener(async (e) => {
 }
 
 .app-logo {
-	height: min(18rem, 45vh);
-	width: min(18rem, 45vw);
+	width: clamp(8rem, 24vh, 14rem);
 	object-fit: contain;
+	filter: drop-shadow(0 4px 18px #0a151c);
+	pointer-events: none;
+}
+
+h1 {
+	margin: 0 0 1rem;
+	padding-left: 0.24em;
+	font-family: 'STKaiti', 'KaiTi', 'Songti SC', 'SimSun', serif;
+	font-size: clamp(2.25rem, 6vh, 3.75rem);
+	letter-spacing: 0.24em;
+	color: #fff0c9;
+	text-shadow: 0 3px 16px #09101b;
+}
+
+.splash-progress {
+	--color-brand: #efd093;
+	background: rgb(255 245 220 / 20%);
+	max-width: 16rem;
+	height: 3px;
 }
 
 .gradient-bg {
@@ -114,24 +132,8 @@ loading_listener(async (e) => {
 	height: 100vh;
 	width: 100vw;
 	background:
-		linear-gradient(180deg, rgba(16, 80, 176, 0.28) 0%, rgba(0, 24, 88, 0.56) 97.29%),
-		linear-gradient(0deg, rgba(14, 18, 28, 0.68), rgba(14, 18, 28, 0.68));
+		radial-gradient(ellipse at center, rgb(6 18 33 / 80%), rgb(9 19 34 / 46%)),
+		#111d2b url('@/assets/loading/tiangong.webp') center / cover no-repeat;
 	z-index: 9997;
-}
-
-.cube-bg {
-	position: absolute;
-
-	left: 50%;
-	top: 50%;
-	transform: translate(-50%, -50%);
-
-	width: 180vw;
-	height: 180vh;
-	opacity: 0.8;
-	background: var(--surface-1) url('@/assets/loading/cube.png') center no-repeat;
-	background-size: contain;
-
-	z-index: 9996;
 }
 </style>

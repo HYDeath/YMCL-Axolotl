@@ -3,6 +3,7 @@ export interface DomainHomeSlide {
 	id: string
 	image: string
 	video: string
+	poster?: string
 	title: string
 	description: string
 }
@@ -71,6 +72,7 @@ export function normalizeDomainHomeLanding(value: unknown): DomainHomeLanding {
 		const video = text(slide.video)
 		const image = video ? '' : text(slide.image)
 		if (!isDomainHomeMediaUrl(video || image) || slides.length >= DOMAIN_HOME_MAX_SLIDES) continue
+		const poster = text(slide.poster)
 		let id = text(slide.id) || `slide-${index}`
 		while (ids.has(id)) id += '-duplicate'
 		ids.add(id)
@@ -78,6 +80,7 @@ export function normalizeDomainHomeLanding(value: unknown): DomainHomeLanding {
 			id,
 			image,
 			video,
+			...(video && isDomainHomeMediaUrl(poster) ? { poster } : {}),
 			title: text(slide.title),
 			description: text(slide.description),
 		})

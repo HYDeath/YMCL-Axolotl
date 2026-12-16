@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { upgradePlan } from './plan-fixture.ts'
+
 import type {
 	InstanceUpgradePlan,
 	InstanceUpgradeTargetEnvironment,
@@ -40,7 +42,12 @@ import {
 	upgradeTargetsEqual,
 } from './analysis.ts'
 
-function issue(code: string, contentId: string | null, projectId: string | null, message = code) {
+function issue(
+	code: InstanceUpgradePlan['warnings'][number]['code'],
+	contentId: string | null,
+	projectId: string | null,
+	message: string = code,
+): InstanceUpgradePlan['warnings'][number] {
 	return {
 		code,
 		message,
@@ -52,7 +59,7 @@ function issue(code: string, contentId: string | null, projectId: string | null,
 	}
 }
 
-function planItem(contentId: string, projectId: string | null = contentId) {
+function planItem(contentId: string, projectId: string | null = contentId): InstanceUpgradePlan['items'][number] {
 	return {
 		contentId,
 		relativePath: `mods/${contentId}.jar`,
@@ -267,9 +274,9 @@ test('compatibility summary uses selected solution and changed dependencies', ()
 
 test('shader runtime inference uses exact loader component and provider identity', () => {
 	const instance = {
-		loader: 'fabric',
+		loader: 'fabric' as const,
 		loader_components: [],
-	} as never
+	}
 	const snapshot = {
 		items: [
 			{
@@ -507,14 +514,12 @@ test('fixed constraints replace and remove by physical content without duplicate
 
 test('editable roots exclude automatic dependencies', () => {
 	const root = {
-		contentId: 'root',
+		...planItem('root'),
 		autoDependency: false,
-		provider: 'modrinth',
-		projectId: 'root',
 		candidateReleaseIds: ['one'],
 	}
 	const dependency = { ...root, contentId: 'dependency', autoDependency: true }
-	const plan = { items: [root, dependency], customConstraints: [] } as InstanceUpgradePlan
+	const plan = upgradePlan({ items: [root, dependency], customConstraints: [] })
 	assert.deepEqual(
 		editableUpgradeRoots(plan).map((item) => item.contentId),
 		['root'],
@@ -522,25 +527,25 @@ test('editable roots exclude automatic dependencies', () => {
 })
 
 test('unavailable minimal solution is not selectable', () => {
-	const newestSolution = { kind: 'newest', selections: [], dependencyChanges: [], warnings: [] }
+	const newestSolution = { kind: 'newest' as const, selections: [], dependencyChanges: [], warnings: [] }
 	assert.deepEqual(
-		availablePredefinedStrategies({
+		availablePredefinedStrategies(upgradePlan({
 			newestSolution,
 			minimalChangeSolution: null,
-		} as InstanceUpgradePlan),
+		})),
 		['newest'],
 	)
 })
 
 test('issue grouping gives blocking precedence and includes every content once', () => {
-	const plan = {
+	const plan = upgradePlan({
 		items: [planItem('blocked'), planItem('warned'), planItem('clear')],
 		blockingIssues: [issue('dependency_conflict', 'blocked', 'blocked')],
 		warnings: [
 			issue('keep_incompatible', 'blocked', 'blocked'),
 			issue('keep_incompatible', 'warned', 'warned'),
 		],
-	} as InstanceUpgradePlan
+	})
 	const groups = groupUpgradeIssues(plan)
 
 	assert.deepEqual(
@@ -566,17 +571,17 @@ test('issue grouping gives blocking precedence and includes every content once',
 })
 
 test('initial blockers stay in blocking presentation without duplication after resolution', () => {
-	const initialPlan = {
+	const initialPlan = upgradePlan({
 		items: [planItem('voxy'), planItem('clear')],
 		blockingIssues: [issue('prerelease_only', 'voxy', 'voxy')],
 		warnings: [],
-	} as InstanceUpgradePlan
+	})
 	const initial = captureInitialUpgradeBlockingIssues(initialPlan)
-	const resolvedPlan = {
+	const resolvedPlan = upgradePlan({
 		...initialPlan,
 		blockingIssues: [],
 		warnings: [issue('keep_incompatible', 'voxy', 'voxy')],
-	} as InstanceUpgradePlan
+	})
 	const groups = groupUpgradeIssues(resolvedPlan, initial)
 
 	assert.deepEqual(
@@ -620,14 +625,14 @@ test('resolution presentation follows authoritative plan resolution rules', () =
 })
 
 test('root and content forms of one issue coalesce on exact project identity', () => {
-	const plan = {
+	const plan = upgradePlan({
 		items: [planItem('content', 'project')],
 		blockingIssues: [
 			issue('no_compatible_release', null, 'project', 'root form'),
 			issue('no_compatible_release', 'content', 'project', 'content form'),
 		],
 		warnings: [],
-	} as InstanceUpgradePlan
+	})
 	const groups = groupUpgradeIssues(plan)
 
 	assert.equal(groups.blocking[0].blockingIssues.length, 1)
@@ -636,11 +641,11 @@ test('root and content forms of one issue coalesce on exact project identity', (
 
 test('unmapped and ambiguous project issues remain global', () => {
 	const duplicate = planItem('duplicate-b', 'duplicate')
-	const plan = {
+	const plan = upgradePlan({
 		items: [planItem('duplicate-a', 'duplicate'), duplicate],
 		blockingIssues: [issue('dependency_conflict', null, 'missing')],
 		warnings: [issue('keep_incompatible', null, 'duplicate')],
-	} as InstanceUpgradePlan
+	})
 	const groups = groupUpgradeIssues(plan)
 
 	assert.equal(groups.globalBlockingIssues.length, 1)
@@ -649,7 +654,7 @@ test('unmapped and ambiguous project issues remain global', () => {
 })
 
 test('actionable warning filtering excludes global and informational conflicts', () => {
-	const plan = {
+	const plan = upgradePlan({
 		items: [planItem('actionable'), planItem('conflict')],
 		blockingIssues: [],
 		warnings: [
@@ -657,13 +662,13 @@ test('actionable warning filtering excludes global and informational conflicts',
 			issue('dependency_conflict', 'conflict', 'conflict'),
 			issue('keep_incompatible', null, null),
 		],
-	} as InstanceUpgradePlan
+	})
 
 	assert.deepEqual(actionableWarningContentIds(groupUpgradeIssues(plan)), ['actionable'])
 })
 
 test('actionable warning count uses unique content rows', () => {
-	const plan = {
+	const plan = upgradePlan({
 		items: [planItem('one'), planItem('two')],
 		blockingIssues: [],
 		warnings: [
@@ -671,7 +676,7 @@ test('actionable warning count uses unique content rows', () => {
 			issue('shader_runtime_unknown', 'one', 'one'),
 			issue('unidentified', 'two', 'two'),
 		],
-	} as InstanceUpgradePlan
+	})
 
 	assert.equal(actionableWarningContentIds(groupUpgradeIssues(plan)).length, 2)
 })

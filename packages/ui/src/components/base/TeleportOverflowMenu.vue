@@ -118,7 +118,7 @@ type Divider = {
 type Item = Option | Divider
 
 function isDivider(item: Item): item is Divider {
-	return (item as Divider).divider
+	return (item as Divider).divider === true
 }
 
 const props = withDefaults(

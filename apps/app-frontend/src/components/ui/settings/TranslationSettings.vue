@@ -601,7 +601,8 @@ async function clearCache() {
 				<template #description>{{ formatMessage(messages.deeplApiKeyHint) }}</template>
 				<template #control>
 					<StyledInput
-						v-model="settings.deepl_api_key"
+						:model-value="settings.deepl_api_key ?? ''"
+						@update:model-value="settings.deepl_api_key = String($event ?? '')"
 						type="password"
 						:placeholder="formatMessage(messages.deeplApiKeyPlaceholder)"
 						wrapper-class="w-full"

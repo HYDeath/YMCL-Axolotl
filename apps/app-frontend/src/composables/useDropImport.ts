@@ -103,7 +103,7 @@ export interface DropImportOptions {
 	/** Content install provider functions */
 	contentInstall: ContentInstallContext
 	/** File drop handler from providers */
-	fileDrop: (paths: string[]) => void
+	fileDrop: Parameters<typeof useGlobalDrop>[1]
 	/** Whether currently on skins page */
 	onSkinsPage: ComputedRef<boolean>
 	/** Whether currently on schematic workshop page */
@@ -113,7 +113,7 @@ export interface DropImportOptions {
 	/** Check if path is a schematic file */
 	isSchematicFile: (path: string) => boolean
 	/** Track analytics event */
-	trackEvent: (name: string, properties?: Record<string, unknown>) => void
+	trackEvent: typeof import('@/helpers/analytics').trackEvent
 	/** Route to push */
 	router: Router
 }
@@ -188,6 +188,7 @@ export function useDropImport(options: DropImportOptions) {
 				launcherType?: string
 				basePath?: string
 				compatibleMode?: boolean
+				versionPath?: string
 			}>
 			symlinkCapable: string
 		}) => void
@@ -197,7 +198,7 @@ export function useDropImport(options: DropImportOptions) {
 		show: (instanceId?: string) => void
 	} | null>(null)
 	const compatibleModeConfirmModal = ref<{ show: () => void } | null>(null)
-	const incompatibilityWarningModal = ref<{ show: () => void } | null>(null)
+	const incompatibilityWarningModal = ref<{ show: () => void; hide: () => void } | null>(null)
 
 	// ── Content file project type map ────────────────────────────────────
 	const contentFileProjectTypeMap: Record<string, ContentFileProjectType | undefined> = {
@@ -1425,7 +1426,6 @@ export function useDropImport(options: DropImportOptions) {
 
 	function resolvedInstancePath(
 		inst: SelectedInstance,
-		_ctx: ImportContext | null,
 	): string | undefined {
 		if (inst.compatibleMode) return inst.versionPath
 		return inst.path

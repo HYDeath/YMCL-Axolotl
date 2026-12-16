@@ -164,7 +164,7 @@
 							.filter(Boolean)
 							.join(' ')
 					"
-					:symlink-target="props.instance.symlink_target"
+					:symlink-target="props.instance.symlink_target ?? undefined"
 					@confirm="handleModpackUpdateConfirm"
 					@cancel="handleModpackUpdateCancel"
 				/>
@@ -505,6 +505,7 @@ defineOptions({
 const props = defineProps<{
 	instance: GameInstance
 	isServerInstance?: boolean
+	offline?: boolean
 	openSettings?: () => void
 	preloadedContent?: InstanceContentData | null
 }>()
@@ -1029,6 +1030,7 @@ function handleViewDependencies() {
 
 // TODO: Extract content operation and updater modal state into composables; this page currently owns file mutations, dependency installs, busy flags, and version selection flow.
 const updatingProject = ref<ContentItem | null>(null)
+const updatingProjectId = computed(() => updatingProject.value?.id)
 const updatingProjectVersions = ref<Labrinth.Versions.v2.Version[]>([])
 const loadingVersions = ref(false)
 const loadingChangelog = ref(false)
@@ -1673,7 +1675,7 @@ async function applyToggleDisableBatch(items: ContentItem[], enabled: boolean) {
 			keys: getContentOperationKeys(item),
 			originalFileName: item.file_name,
 			originalFilePath: item.file_path,
-			originalEnabled: item.enabled,
+			originalEnabled: item.enabled ?? true,
 			optimisticPath: enabled ? trimmedPath : `${trimmedPath}.disabled`,
 		})
 	}
@@ -1799,6 +1801,7 @@ async function removeMod(mod: ContentItem) {
 		if (isWorldDatapackItem(mod)) {
 			await deleteWorldDatapackItem(mod)
 		} else {
+			if (!contentId) return
 			const removedPath = mod.file_path
 			await remove_content_entry(props.instance.id, contentId)
 			projects.value = projects.value.filter((x) => removedPath !== x.file_path)
@@ -2094,7 +2097,7 @@ async function handleUpdate(id: string) {
 		},
 		modalStateBeforeFetch: {
 			updatingModpack: updatingModpack.value,
-			updatingProjectId: updatingProject.value?.id,
+			updatingProjectId: updatingProjectId.value,
 			updatingProjectVersions: updatingProjectVersions.value.map((version) => ({
 				id: version.id,
 				versionNumber: version.version_number,
@@ -2297,7 +2300,7 @@ async function handleModpackUpdate() {
 		},
 		modalStateBeforeFetch: {
 			updatingModpack: updatingModpack.value,
-			updatingProjectId: updatingProject.value?.id,
+			updatingProjectId: updatingProjectId.value,
 			updatingProjectVersions: updatingProjectVersions.value.map((version) => ({
 				id: version.id,
 				versionNumber: version.version_number,
@@ -3044,13 +3047,13 @@ async function loadInitialContent(): Promise<void> {
 	// 优先使用缓存快速渲染，后台再刷新
 	const hasCachedContent =
 		(cached?.contentItems?.length ?? 0) > 0 || (cached?.linkedContentItems?.length ?? 0) > 0
-	if (hasCachedContent) {
+	if (cached && hasCachedContent) {
 		debugState('loadInitialContent: restoring from localStorage cache', {
 			instanceId: props.instance.id,
-			contentItems: cached.contentItems.length,
+			contentItems: cached.contentItems?.length ?? 0,
 			linkedItems: cached.linkedContentItems.length,
 		})
-		let cachedContentItems = cached.contentItems.filter((item) => !isWorldSaveContentItem(item))
+		let cachedContentItems = (cached.contentItems ?? []).filter((item) => !isWorldSaveContentItem(item))
 		let cachedLinkedItems = cached.linkedContentItems.filter(
 			(item) => !isWorldSaveContentItem(item),
 		)
@@ -3084,7 +3087,7 @@ async function loadInitialContent(): Promise<void> {
 		return
 	}
 
-	if (hasCachedContent) {
+	if (cached && hasCachedContent) {
 		initProjects().catch(handleError)
 		return
 	}

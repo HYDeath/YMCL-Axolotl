@@ -109,7 +109,7 @@ export function upgradeWarningDisplayName(row: UpgradeWarningRow): string | null
 	return filename ?? row.projectId ?? row.contentId
 }
 
-export function upgradeWarningContentKind(row: UpgradeWarningRow): string {
+export function upgradeWarningContentKind(row: UpgradeWarningRow): 'resourcepack' | 'shaderpack' | 'datapack' | 'mod' | 'content' {
 	const path = row.relativePath?.replaceAll('\\', '/').toLocaleLowerCase()
 	if (path?.startsWith('resourcepacks/')) return 'resourcepack'
 	if (path?.startsWith('shaderpacks/')) return 'shaderpack'

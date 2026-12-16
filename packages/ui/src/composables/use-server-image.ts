@@ -1,10 +1,9 @@
-import type { Archon } from '@modrinth/api-client'
 import { useQuery } from '@tanstack/vue-query'
-import { computed, type ComputedRef, ref } from 'vue'
+import { computed, type ComputedRef, ref, unref } from 'vue'
 
 import { injectModrinthClient } from '#ui/providers'
 
-type UpstreamRef = ComputedRef<Archon.Servers.v0.Server['upstream'] | null | undefined>
+type UpstreamRef = ComputedRef<{ project_id?: string | null } | null | undefined>
 
 type UseServerImageOptions = {
 	enabled?: ComputedRef<boolean> | boolean
@@ -39,7 +38,7 @@ function isNotFound(error: unknown): boolean {
 }
 
 export function useServerImage(
-	serverId: string,
+	serverId: string | ComputedRef<string>,
 	upstream: UpstreamRef,
 	options: UseServerImageOptions = {},
 ) {
@@ -49,22 +48,23 @@ export function useServerImage(
 	const includeProjectFallback = options.includeProjectFallback ?? false
 
 	const queryKey = computed(
-		() => ['servers', 'detail', serverId, 'icon', upstream.value?.project_id ?? null] as const,
+		() => ['servers', 'detail', unref(serverId), 'icon', upstream.value?.project_id ?? null] as const,
 	)
 
 	const isEnabled = computed(() => {
 		const explicitEnabled =
 			typeof options.enabled === 'boolean' ? options.enabled : options.enabled?.value
-		return !!serverId && (explicitEnabled ?? true)
+		return !!unref(serverId) && (explicitEnabled ?? true)
 	})
 
 	const { data: remoteImage, refetch } = useQuery({
 		queryKey,
 		queryFn: async (): Promise<string | null> => {
-			if (!serverId) return null
+			const id = unref(serverId)
+			if (!id) return null
 
 			try {
-				const fsAuth = await client.archon.servers_v0.getFilesystemAuth(serverId)
+				const fsAuth = await client.archon.servers_v0.getFilesystemAuth(id)
 
 				try {
 					const blob = await client.kyros.files_v0.downloadFileWithAuth(fsAuth, '/server-icon.png')

@@ -240,7 +240,7 @@ async function handleDownloadFile(path: string, _fileName: string) {
 
 async function handleExtractFile(path: string, override: boolean, dry: boolean) {
 	try {
-		return await invoke('plugin:files|file_extract_zip', {
+		return await invoke<import('@modrinth/ui/src/layouts/shared/files-tab/types').ExtractDryRunResult | void>('plugin:files|file_extract_zip', {
 			instanceId: props.instance.id,
 			filePath: path,
 			overrideConflicts: override,

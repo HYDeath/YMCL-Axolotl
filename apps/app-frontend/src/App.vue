@@ -2,7 +2,7 @@
 import { hasActiveBackupOperations } from '@/helpers/instance-backup'
 import { confirmAppClose, registerAppCloseGuard } from '@/helpers/app-close-guards'
 import { useQueryClient } from '@tanstack/vue-query'
-import { AuthFeature, TauriModrinthClient, VerboseLoggingFeature } from '@modrinth/api-client'
+import { AuthFeature, ModrinthApiError, TauriModrinthClient, VerboseLoggingFeature } from '@modrinth/api-client'
 import {
 	ChangeSkinIcon,
 	CompassIcon,
@@ -59,6 +59,8 @@ import {
 	useFormatBytes,
 	useModalStack,
 	useVIntl,
+	type PopupNotification,
+	type WebNotification,
 } from '@modrinth/ui'
 import BatchScanOverlay from '@modrinth/ui/src/components/flows/drop/BatchScanOverlay.vue'
 import ConfirmDropTypeModal from '@modrinth/ui/src/components/flows/drop/ConfirmDropTypeModal.vue'
@@ -148,7 +150,7 @@ import {
 } from '@/helpers/shortcut-actions'
 import { resolveAllBindings } from '@/helpers/shortcut-bindings'
 import { getSidebarExpanded, setSidebarExpanded } from '@/helpers/sidebar-state.ts'
-import { get_opening_command, initialize_state, set_discord_activity } from '@/helpers/state'
+import { type OpeningCommand, get_opening_command, initialize_state, set_discord_activity } from '@/helpers/state'
 import {
 	areUpdatesEnabled,
 	backupAppDbForUpdate,
@@ -203,7 +205,7 @@ import { setupLoadingStateProvider } from '@/providers/setup/loading-state'
 import { useError } from '@/store/error.js'
 import { useTheming } from '@/store/state'
 import { useYmclStore } from '@/store/ymcl'
-import { initYmclTheme, reapplyYmclTheme } from '@/store/ymcl-theme'
+import { initYmclTheme, reapplyYmclTheme, useYmclThemeStore } from '@/store/ymcl-theme'
 
 import { get_available_capes, get_available_skins } from './helpers/skins'
 import { AppNotificationManager } from './providers/app-notifications'
@@ -211,6 +213,7 @@ import { AppPopupNotificationManager } from './providers/app-popup-notifications
 
 const themeStore = useTheming()
 const ymclStore = useYmclStore()
+const domainTheme = useYmclThemeStore()
 initYmclTheme()
 void listen('ymcl://event', (event) => {
 	const payload = (event.payload ?? {}) as { type?: string; domain_id?: string }
@@ -264,12 +267,8 @@ function sortYmclNav<T extends { sort?: number }>(items: readonly T[]): T[] {
 	return [...items].sort((a, b) => (a.sort ?? 0) - (b.sort ?? 0))
 }
 
-function liveYmclNavChildren(
-	items: readonly {
-		enabled?: boolean
-		disabled?: boolean
-		type?: string
-	}[],
+function liveYmclNavChildren<T extends { enabled?: boolean; disabled?: boolean; type?: string }>(
+	items: readonly T[],
 ) {
 	return (items ?? []).filter((item) => item.type !== 'separator' && isYmclNavVisible(item))
 }
@@ -322,9 +321,13 @@ function flattenYmclNavChildren(
  * rail would never match the admin console (适配器在未配置导航时才兜底聚合
  * 全部提供方页面，配置后以下发树为准).
  */
+type SidebarItem =
+	| { id: string; kind: 'separator' }
+	| { id: string; kind: 'nav'; to: string; title: string; icon: ReturnType<typeof resolveYmclNavIcon>; children: YmclNavMenuItem[] }
+
 const ymclNavItems = computed(() => {
 	const rawNavigation = ymclStore.navigation.filter((item) => isYmclNavVisible(item))
-	return rawNavigation.flatMap((item) => {
+	return rawNavigation.flatMap<SidebarItem>((item) => {
 		if (item.type === 'separator') {
 			return [{ id: item.id, kind: 'separator' as const }]
 		}
@@ -429,12 +432,12 @@ const customBackgroundStyle = computed(() => {
 	// Domain theme backgrounds may be absolute http(s) URLs or site-relative
 	// adapter paths; only personal local files need the asset protocol.
 	const path = themeStore.customBackgroundPath
-	const domainOrigin = ymclStore.isPersonal ? null : (ymclStore.activeDomain?.origin ?? null)
+	const isDomainBackground = !ymclStore.isPersonal && path === domainTheme.profile?.background?.url
 	let source: string
-	if (/^(?:https?|data|blob):/i.test(path)) {
+	if (isDomainBackground) {
+		source = resolveDomainImageUrl(path, ymclStore.activeDomain?.origin) ?? path
+	} else if (/^(?:https?|data|blob|asset|tauri):/i.test(path)) {
 		source = path
-	} else if (domainOrigin) {
-		source = resolveDomainImageUrl(path, domainOrigin) ?? path
 	} else {
 		source = convertFileSrc(path)
 	}
@@ -526,8 +529,9 @@ const {
 const { browserOffline, offline, setNetworkReachable } = useNetworkStatus()
 
 const showOnboarding = ref(false)
-const onboardingMode = ref('main')
-const onboardingSettings = ref(null)
+type OnboardingMode = 'main' | 'instance'
+const onboardingMode = ref<OnboardingMode>('main')
+const onboardingSettings = ref<Awaited<ReturnType<typeof getSettings>> | null>(null)
 const onboardingReplay = ref(false)
 const nativeDecorations = ref(false)
 
@@ -602,7 +606,7 @@ let maximizedStateTimer: ReturnType<typeof setTimeout> | undefined
 let unlistenWindowResize: (() => void) | undefined
 const minecraftCrashModal = ref()
 const javaDownloadConfirmationModal = ref()
-const pendingUpdateAnnouncementVersion = ref(null)
+const pendingUpdateAnnouncementVersion = ref<string | null>(null)
 const updateAnnouncementShowing = ref(false)
 
 const isMaximized = ref(false)
@@ -639,7 +643,7 @@ const appUpdateDownload = {
 	progress: appUpdateState.progress,
 	version: ref(),
 }
-let unlistenUpdateDownload
+let unlistenUpdateDownload: Awaited<ReturnType<typeof subscribeToDownloadProgress>> | null = null
 
 const {
 	metered,
@@ -651,7 +655,7 @@ const {
 	updatesEnabled,
 	updatesPaused,
 } = appUpdateState
-let delayedUpdatePopupTimeout = null
+let delayedUpdatePopupTimeout: ReturnType<typeof setTimeout> | null = null
 
 async function checkUpdates() {
 	if (!(await areUpdatesEnabled())) {
@@ -756,7 +760,7 @@ function resolvePageScroller() {
 		bounds.top + bounds.height / 2,
 	)
 	while (element) {
-		if (isPageScroller(element)) return element
+		if (element instanceof HTMLElement && isPageScroller(element)) return element
 		element = element.parentElement
 	}
 
@@ -925,8 +929,8 @@ onMounted(async () => {
 	// Not passive: a bound wheel direction has to keep the page from scrolling.
 	window.addEventListener('wheel', handleShortcutWheel, { capture: true, passive: false })
 	unlistenCloseRequested = await getCurrentWindow().onCloseRequested(handleCloseRequested)
-	document.querySelector('body').addEventListener('click', handleClick)
-	document.querySelector('body').addEventListener('auxclick', handleAuxClick)
+	document.body.addEventListener('click', handleClick)
+	document.body.addEventListener('auxclick', handleAuxClick)
 	window.addEventListener(DIRECT_LINKS_SYNCED_EVENT, handleDirectLinkSyncReport)
 
 	// Background maintenance must not compete with first paint / route enter.
@@ -1010,15 +1014,15 @@ onUnmounted(async () => {
 	unlistenWindowResize?.()
 	window.removeEventListener('keydown', handleGlobalKeydown, true)
 	window.removeEventListener('mousedown', handleShortcutMouse, true)
-	window.removeEventListener('wheel', handleShortcutWheel, { capture: true, passive: false })
+	window.removeEventListener('wheel', handleShortcutWheel, true)
 	unlistenCloseRequested?.()
 	unlistenLightweightModeError?.()
 	unlistenContentRefresh?.()
 	unlistenLightweightModeRequest?.()
 	unregisterBackupCloseGuard()
 	unlistenSystemAccentColor?.()
-	document.querySelector('body').removeEventListener('click', handleClick)
-	document.querySelector('body').removeEventListener('auxclick', handleAuxClick)
+	document.body.removeEventListener('click', handleClick)
+	document.body.removeEventListener('auxclick', handleAuxClick)
 	window.removeEventListener(DIRECT_LINKS_SYNCED_EVENT, handleDirectLinkSyncReport)
 	clearDelayedUpdatePopup()
 	stopDirectLinkSync?.()
@@ -1475,15 +1479,15 @@ const messages = defineMessages({
 	},
 })
 
-function getErrorNotificationDetails(notification) {
-	const details = [notification.title, notification.text, notification.errorCode].filter(Boolean)
-	if (notification.supportData) {
+function getErrorNotificationDetails(notification: WebNotification | PopupNotification) {
+	const details = [notification.title, notification.text, 'errorCode' in notification ? notification.errorCode : undefined].filter(Boolean)
+	if ('supportData' in notification && notification.supportData) {
 		details.push(JSON.stringify(notification.supportData, null, 2))
 	}
 	return details.join('\n\n')
 }
 
-async function exportNotificationErrorLogs(notification) {
+async function exportNotificationErrorLogs(notification: WebNotification | PopupNotification) {
 	try {
 		await exportErrorLogs(getErrorNotificationDetails(notification))
 	} catch (error) {
@@ -1502,7 +1506,6 @@ async function setupApp() {
 		telemetry,
 		telemetry_consent_version,
 		discord_rpc,
-		collapsed_navigation,
 		hide_nametag_skins_page,
 		advanced_rendering,
 		onboarded,
@@ -1539,11 +1542,11 @@ async function setupApp() {
 		DiscoverContent: `/browse/${getLastBrowseContentProjectType()}`,
 		Library: '/library',
 	}
-	await ymclStore.init()
-	const defaultPageRoute = offline.value
-		? '/library'
-		: ymclStore.showDomainLanding
-			? '/'
+	await ymclStore.init(!onboarded)
+	const defaultPageRoute = ymclStore.showDomainLanding
+		? '/'
+		: offline.value
+			? '/library'
 			: defaultPageRoutes[default_page]
 	if (defaultPageRoute && defaultPageRoute !== '/') await router.push(defaultPageRoute)
 
@@ -1562,7 +1565,6 @@ async function setupApp() {
 	themeStore.setThemeState(theme)
 	await initializeSystemAccentColor()
 	themeStore.setAccentColor(accent_color)
-	themeStore.collapsedNavigation = collapsed_navigation
 	themeStore.advancedRendering = advanced_rendering
 	themeStore.hideNametagSkinsPage = hide_nametag_skins_page
 	themeStore.toggleSidebar = toggle_sidebar
@@ -1626,7 +1628,7 @@ async function setupApp() {
 			// Keep the launcher's custom context-menu behavior for regular content,
 			// but let native editing controls and selected text expose copy/paste actions.
 			const target = event.target
-			const hasSelectedText = window.getSelection()?.toString().length > 0
+			const hasSelectedText = (window.getSelection()?.toString().length ?? 0) > 0
 			if (
 				target instanceof HTMLInputElement ||
 				target instanceof HTMLTextAreaElement ||
@@ -1646,7 +1648,7 @@ async function setupApp() {
 		document.getElementsByTagName('html')[0].classList.add('windows')
 	}
 
-	await warning_listener(async (e) => {
+	await warning_listener(async (e: Parameters<InstanceType<typeof MinecraftCrashModal>['handleWarning']>[0] & { message: string }) => {
 		if (e.kind === 'minecraft_crash') {
 			await minecraftCrashModal.value?.handleWarning(e)
 			return
@@ -1655,13 +1657,13 @@ async function setupApp() {
 		addNotification({
 			title: formatMessage(messages.warning),
 			text: e.message,
-			type: 'warn',
+			type: 'warning',
 		})
 	})
-	await java_download_confirmation_listener((request) => {
+	await java_download_confirmation_listener((request: Parameters<InstanceType<typeof JavaDownloadConfirmationModal>['show']>[0]) => {
 		javaDownloadConfirmationModal.value?.show(request)
 	})
-	await drop_classify_progress_listener((payload) => {
+	await drop_classify_progress_listener((payload: { currentItem?: string }) => {
 		if (dropProcessingNotificationId.value === null) return
 		const name = payload.currentItem?.split(/[/\\]/).pop() || 'file'
 		notificationManager.removeNotification(dropProcessingNotificationId.value)
@@ -1711,13 +1713,13 @@ async function initializeSystemAccentColor() {
 	}
 }
 
-function startOnboarding(mode = 'main') {
+function startOnboarding(mode: OnboardingMode = 'main') {
 	onboardingReplay.value = false
 	onboardingMode.value = mode
 	showOnboarding.value = true
 }
 
-async function replayOnboarding(mode) {
+async function replayOnboarding(mode: OnboardingMode) {
 	onboardingReplay.value = true
 	onboardingMode.value = mode
 	if (mode === 'main') await router.replace('/')
@@ -1750,7 +1752,7 @@ async function closeOnboardingSettings() {
 	if (route.path === '/settings') await router.replace('/')
 }
 
-async function handleUpdateAnnouncementClosed(version) {
+async function handleUpdateAnnouncementClosed(version: string) {
 	if (pendingUpdateAnnouncementVersion.value !== version) return
 
 	const settings = await getSettings()
@@ -1979,10 +1981,10 @@ const handleClose = () => closeWindowImmediately()
 
 const loading = setupLoadingStateProvider()
 loading.setEnabled(false)
-let initialLoadToken = loading.begin()
-let routerToken = null
-let suspenseToken = null
-let lastDiscordActivity = null
+let initialLoadToken: symbol | null = loading.begin()
+let routerToken: symbol | null = null
+let suspenseToken: symbol | null = null
+let lastDiscordActivity: string | null = null
 let discordActivityUpdate = Promise.resolve()
 
 let suspensePending = false
@@ -2096,7 +2098,7 @@ watch(
 )
 
 const error = useError()
-error.setMinecraftLaunchErrorHandler((launchError, context) => {
+error.setMinecraftLaunchErrorHandler((launchError: unknown, context?: { instanceId?: string }) => {
 	if (!minecraftCrashModal.value?.isLaunchFailure(launchError) || !context?.instanceId) return false
 	void minecraftCrashModal.value.handleLaunchError(launchError, {
 		instance_id: context.instanceId,
@@ -2253,7 +2255,7 @@ setupAuthProvider(credentials, async (_redirectPath) => {
 	if (AxolotlBrandConfig.capabilities.privateModrinthServices) await signIn()
 })
 
-async function validateSession(sessionToken) {
+async function validateSession(sessionToken: string) {
 	try {
 		const response = await tauriFetch(`${getOfficialLabrinthBaseUrl()}/v2/user`, {
 			method: 'GET',
@@ -2278,7 +2280,9 @@ async function fetchCredentials() {
 			credentials.value = null
 			return
 		}
-		creds.user = await get_user(creds.user_id, 'bypass').catch(handleError)
+		const user = await get_user(creds.user_id, 'bypass').catch(handleError)
+		credentials.value = { ...creds, user }
+		return
 	}
 	credentials.value = creds ?? null
 }
@@ -2291,7 +2295,7 @@ async function signIn() {
 		await fetchCredentials()
 	} catch (error) {
 		if (
-			typeof error === 'object' &&
+			typeof error === 'object' && error !== null && 'message' in error &&
 			typeof error['message'] === 'string' &&
 			error.message.includes('Login canceled')
 		) {
@@ -2353,7 +2357,7 @@ provide('accountsCard', accounts)
 
 command_listener(handleCommand)
 
-async function handleCommand(e) {
+async function handleCommand(e: OpeningCommand | null) {
 	if (!e) return
 	if (e.event === 'AddSite') {
 		await router.push({
@@ -2385,7 +2389,7 @@ async function handleCommand(e) {
 		// RunMRPack should directly install a local modpack file given a path;
 		// non-mrpack archives (CurseForge/MCBBS/HMCL/MultiMC zips) are format-sniffed by the backend
 		if (e.path.endsWith('.mrpack') || e.path.endsWith('.zip')) {
-			const location = { type: 'fromFile', path: e.path }
+			const location = { type: 'fromFile' as const, path: e.path }
 			const preview = await install_get_modpack_preview(location).catch(handleError)
 			if (preview?.unknownFile) {
 				const splitPath = e.path.split(/[\\/]/)
@@ -2403,7 +2407,7 @@ async function handleCommand(e) {
 		}
 	} else if (e.event === 'LaunchInstance') {
 		const instance = await getInstance(e.id).catch(() => null)
-		const handleLaunchCommandError = async (launchError) => {
+		const handleLaunchCommandError = async (launchError: unknown) => {
 			const handled =
 				(await minecraftCrashModal.value?.handleLaunchError(launchError, {
 					instance_id: e.id,
@@ -2658,7 +2662,7 @@ async function downloadAvailableUpdate() {
 	return downloadUpdate(availableUpdate.value)
 }
 
-async function downloadUpdate(versionToDownload) {
+async function downloadUpdate(versionToDownload: typeof availableUpdate.value) {
 	if (!versionToDownload) {
 		handleError(`Failed to download update: no version available`)
 		return
@@ -2677,9 +2681,8 @@ async function downloadUpdate(versionToDownload) {
 			.then(() => {
 				downloading.value = false
 				finishedDownloading.value = true
-				unlistenUpdateDownload?.().then(() => {
-					unlistenUpdateDownload = null
-				})
+				unlistenUpdateDownload?.()
+				unlistenUpdateDownload = null
 				console.log('Finished downloading!')
 				markAppUpdateActionable(versionToDownload.version, 'downloaded')
 				scheduleDelayedUpdatePopup()
@@ -2687,9 +2690,8 @@ async function downloadUpdate(versionToDownload) {
 			.catch((error) => {
 				downloading.value = false
 				appUpdateDownload.progress.value = 0
-				unlistenUpdateDownload?.().then(() => {
-					unlistenUpdateDownload = null
-				})
+				unlistenUpdateDownload?.()
+				unlistenUpdateDownload = null
 				handleError(error)
 			})
 		unlistenUpdateDownload = await subscribeToDownloadProgress(
@@ -2743,7 +2745,7 @@ setAppUpdateActions({
 	},
 })
 
-async function openModrinthProjectLinkInApp(parsed) {
+async function openModrinthProjectLinkInApp(parsed: NonNullable<ReturnType<typeof parseModrinthLink>>) {
 	const { slug, pathSuffix, url } = parsed
 	const loadToken = loading.begin()
 	try {
@@ -2765,13 +2767,14 @@ async function openModrinthProjectLinkInApp(parsed) {
 	}
 }
 
-function handleClick(e) {
-	let target = e.target
+function handleClick(e: MouseEvent) {
+	let target = e.target instanceof Element ? e.target : null
 	while (target != null) {
-		if (target.matches('a')) {
+		if (target instanceof HTMLAnchorElement) {
+			const href = target.href
 			if (
 				target.href &&
-				['http://', 'https://', 'mailto:', 'tel:'].some((v) => target.href.startsWith(v)) &&
+				['http://', 'https://', 'mailto:', 'tel:'].some((v) => href.startsWith(v)) &&
 				!target.classList.contains('router-link-active') &&
 				!target.href.startsWith('http://localhost') &&
 				!target.href.startsWith('https://tauri.localhost') &&
@@ -2791,7 +2794,7 @@ function handleClick(e) {
 	}
 }
 
-function handleAuxClick(e) {
+function handleAuxClick(e: MouseEvent) {
 	// A shortcut answers to this button, so the click is not a click at all.
 	if (findShortcut(e, bindingMatchesMouseEvent)) return
 
@@ -2804,7 +2807,7 @@ function handleAuxClick(e) {
 			bubbles: true,
 			cancelable: true,
 		})
-		e.target.dispatchEvent(event)
+		e.target?.dispatchEvent(event)
 	}
 }
 
@@ -2933,7 +2936,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 						() =>
 							route.path.startsWith('/instance') ||
 							((route.path.startsWith('/browse') || route.path.startsWith('/project')) &&
-								route.query.i)
+								Boolean(route.query.i))
 					"
 				>
 					<LibraryIcon />
@@ -3048,7 +3051,11 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 				<PlusIcon />
 			</NavButton>
 			<NavButton
-				v-if="!ymclStore.isEntranceHidden('settings') && !ymclStore.isRouteHidden('/settings')"
+				v-if="
+					!ymclStore.isEntranceHidden('settings') &&
+					!ymclStore.isRouteHidden('/settings') &&
+					(ymclStore.isPersonal || ymclStore.isEntranceHidden('navigation') || !domainNativeRoutes.has('/settings'))
+				"
 				v-tooltip.right="formatMessage(commonMessages.settingsLabel)"
 				data-onboarding-id="nav-settings"
 				to="/settings"
@@ -3320,7 +3327,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 		:preferred-game-version="contentInstallPreferredGameVersion"
 		:release-game-versions="contentInstallReleaseGameVersions"
 		:project-info="contentInstallProjectInfo"
-		:symlink-target="contentInstallSymlinkTarget"
+		:symlink-target="contentInstallSymlinkTarget ?? undefined"
 		@install="handleInstallToInstance"
 		@create-and-install="handleCreateAndInstall"
 		@navigate="handleContentInstallNavigate"
@@ -3334,7 +3341,7 @@ provideAppUpdateDownloadProgress(appUpdateDownload)
 	/>
 	<AddServerToInstanceModal
 		ref="addServerToInstanceModal"
-		:symlink-target="addServerSymlinkTarget"
+		:symlink-target="addServerSymlinkTarget ?? undefined"
 	/>
 	<ContentUpdaterModal
 		ref="incompatibilityWarningModal"

@@ -80,14 +80,14 @@ export interface ContentCardTableItem {
 		requiredBy: Array<{
 			entryId?: string
 			fileId?: string
-			provider: 'modrinth' | 'curseforge' | 'local'
+			provider: 'modrinth' | 'curseforge' | 'mcarchive' | 'local'
 			projectId: string
 			releaseId: string
 		}>
 		requires: Array<{
 			entryId?: string
 			fileId?: string
-			provider: 'modrinth' | 'curseforge' | 'local'
+			provider: 'modrinth' | 'curseforge' | 'mcarchive' | 'local'
 			projectId: string
 			releaseId: string
 		}>
@@ -148,7 +148,8 @@ export interface ContentItem extends Omit<
 				target_file_id: number
 		  }
 		| null
-	origin_provider: 'modrinth' | 'curseforge' | null
+	origin_provider: 'modrinth' | 'curseforge' | 'mcarchive' | null
+	embedded_metadata?: { icon_path?: string | null; icon_url?: string | null } | null
 	date_added?: string
 	environment?: string
 	/** Local content source kind (local / curseforge / modrinth_modpack / server_project / imported_modpack / shared_instance). */

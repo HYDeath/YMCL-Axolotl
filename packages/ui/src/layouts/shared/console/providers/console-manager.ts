@@ -40,6 +40,8 @@ export interface LocalCrashAnalysis {
 }
 
 export interface ConsoleManagerContext {
+	crashAnalysis?: Ref<LocalCrashAnalysis | null>
+	onDismissCrash?: () => void
 	logLines: Ref<LogLine[]>
 
 	logSources?: ComputedRef<LogSource[]>

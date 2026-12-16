@@ -137,11 +137,11 @@ function onDragEnd() {
 function startPointerDrag(
 	event: PointerEvent,
 	value: SlotValue,
-	display: SlotDisplay,
+	display: SlotDisplay | null,
 	startDrag: StartDrag,
 	dragKey?: string,
 ) {
-	if (!isTauriRuntime || event.button !== 0) return
+	if (!display || !isTauriRuntime || event.button !== 0) return
 	if (dragKey) draggingTagUid.value = dragKey
 	startDrag(event, value, display, props.atlas, (moved) => {
 		draggingTagUid.value = ''
@@ -149,7 +149,7 @@ function startPointerDrag(
 	})
 }
 
-function customTagDisplay(tag: CustomTag): SlotDisplay {
+function customTagDisplay(tag: CustomTag) {
 	return getSlotDisplay({ kind: 'custom_tag', uid: tag.uid }, props.ctx)
 }
 

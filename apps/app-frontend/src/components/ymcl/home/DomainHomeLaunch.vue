@@ -44,7 +44,7 @@ import { useYmclStore } from '@/store/ymcl'
 
 import { domainHomeTransferProgress } from './domain-home-transfer'
 import { domainHomeErrorKind } from './domain-home-error'
-import { inspectDomainHomeServer } from './domain-home-inspection'
+import { canJoinInstance, inspectDomainHomeServer } from './domain-home-inspection'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
 
@@ -146,8 +146,8 @@ const messages = defineMessages({
 		id: 'app.ymcl.landing.transfer.enhanced',
 		defaultMessage: 'Download the enhanced vanilla pack',
 	},
-	download: { id: 'app.ymcl.packs.download', defaultMessage: 'Download pack' },
-	update: { id: 'app.ymcl.packs.update-now', defaultMessage: 'Update pack' },
+	download: { id: 'app.ymcl.landing.install-join', defaultMessage: 'Install and join' },
+	update: { id: 'app.ymcl.landing.update-join', defaultMessage: 'Update and join' },
 	launch: { id: 'app.ymcl.landing.launch', defaultMessage: 'Launch and join' },
 	create: { id: 'app.ymcl.landing.transfer.create', defaultMessage: 'Create an instance' },
 	retry: { id: 'app.ymcl.landing.retry', defaultMessage: 'Retry' },
@@ -217,6 +217,14 @@ const messages = defineMessages({
 	logs: { id: 'app.ymcl.landing.transfer.logs', defaultMessage: 'Game logs' },
 	localFiles: { id: 'app.ymcl.landing.transfer.local-files', defaultMessage: 'Local files' },
 	check: { id: 'app.ymcl.landing.transfer.check', defaultMessage: 'Check for updates' },
+	unconfigured: {
+		id: 'app.ymcl.landing.unconfigured',
+		defaultMessage: 'This server needs a pack or a Minecraft version before you can join.',
+	},
+	bindingChanged: {
+		id: 'app.ymcl.landing.binding-changed',
+		defaultMessage: 'The server pack changed. Check for updates and try again.',
+	},
 	addressMissing: {
 		id: 'app.ymcl.landing.address-missing',
 		defaultMessage: 'This server has no connection address.',
@@ -232,6 +240,7 @@ const messages = defineMessages({
 })
 
 function errorSummary(message: string) {
+	if (message === formatMessage(messages.bindingChanged)) return message
 	return formatMessage(messages[domainHomeErrorKind(message)])
 }
 
@@ -240,18 +249,7 @@ function showErrorDetails(message: string, event: MouseEvent) {
 	detailsModal.value?.show(event)
 }
 
-const installed = computed(() => {
-	if (preview.value?.installed) return preview.value.installed
-	const local = server.value?.install
-	return local
-		? {
-				instance_id: local.instanceId,
-				pack_id: local.packId,
-				version: local.currentVersion,
-				up_to_date: !server.value?.hasUpdate,
-			}
-		: null
-})
+const installed = computed(() => preview.value?.installed)
 const matchingInstances = computed(() =>
 	instances.value.filter(
 		(instance) =>
@@ -278,7 +276,7 @@ const instanceOptions = computed(() => [
 const instanceId = computed(
 	() =>
 		installed.value?.instance_id ??
-		(localChoice.value.startsWith('instance:') ? localChoice.value.slice(9) : ''),
+		(!preview.value?.has_pack && localChoice.value.startsWith('instance:') ? localChoice.value.slice(9) : ''),
 )
 const needsUpdate = computed(
 	() =>
@@ -334,7 +332,7 @@ const progressDetail = computed(() => {
 	return ''
 })
 const versionText = computed(() => {
-	const current = outcome.value?.version || installed.value?.version
+	const current = installed.value?.version
 	const target = preview.value?.target_version
 	if (current && target && current !== target)
 		return formatMessage(messages.versions, { current, target })
@@ -362,10 +360,15 @@ async function inspect() {
 		)
 		if (!result || !current()) return
 		const { preview: next, instances: local, check } = result
+		if (next.available && next.server_id !== selected.serverId) throw new Error(formatMessage(messages.bindingChanged))
+		if (store.isLauncherSite && next.available && !next.has_pack && !next.required_version && !next.optional_pack_id) {
+			next.available = false
+			next.reason = formatMessage(messages.unconfigured)
+		}
 		preview.value = next
 		updateCheck.value = check
 		instances.value = local
-		const matching = local.filter(
+		const matching = next.has_pack ? [] : local.filter(
 			(instance) => !next.required_version || instance.game_version === next.required_version,
 		)
 		if (
@@ -435,9 +438,9 @@ async function installVanilla(name: string, gameVersion: string, scope: DomainPa
 }
 
 async function execute() {
-	if (busy.value || props.preview || !server.value) return
-	if (!preview.value || (error.value && !preview.value.available)) {
-		await inspect()
+	if (busy.value || props.preview || !server.value || store.loginRequired) return
+	if (!preview.value?.available) {
+		await refreshAndInspect()
 		return
 	}
 	const domainId = store.activeDomainId
@@ -445,7 +448,8 @@ async function execute() {
 	const selectedId = server.value.serverId
 	chosenServerId.value = selectedId
 	const revision = contextRevision
-	const intent = action.value
+	const initialPack = preview.value.pack_id
+	const initialVersion = preview.value.required_version
 	const sameContext = () =>
 		!disposed &&
 		contextRevision === revision &&
@@ -463,8 +467,17 @@ async function execute() {
 		if (requestError.value) return
 		if (!preview.value?.available)
 			throw new Error(preview.value?.reason || formatMessage(messages.unavailable))
-		if (intent === 'download' || intent === 'update' || needsUpdate.value) {
-			if (intent === 'download' && installed.value) return
+		if (initialPack !== preview.value.pack_id || initialVersion !== preview.value.required_version)
+			throw new Error(formatMessage(messages.bindingChanged))
+		if (instanceId.value) {
+			const running = await get_by_instance_id(instanceId.value)
+			requireContext()
+			if (running.length) {
+				launched.value = true
+				return
+			}
+		}
+		if (action.value === 'download' || action.value === 'update' || needsUpdate.value) {
 			if (!preview.value.has_pack && localChoice.value === 'vanilla') {
 				const gameVersion = preview.value.required_version
 				if (!gameVersion) throw new Error(formatMessage(messages.choose))
@@ -502,42 +515,29 @@ async function execute() {
 			await inspect()
 			requireContext()
 			if (
-				intent !== 'launch' ||
 				error.value ||
 				outcome.value?.warning ||
 				outcome.value?.update?.skipped_files.length
 			)
 				return
 		}
-		if (!instanceId.value) return
-		launching.value = true
-		const next = await ymcl.joinPreview(selectedId)
-		requireContext()
 		const targetInstance = instanceId.value
-		const running = await get_by_instance_id(targetInstance)
-		requireContext()
-		const check = await ymcl.preLaunchCheck(targetInstance)
+		if (!targetInstance) throw new Error(formatMessage(messages.failed))
+		launching.value = true
+		const [next, check] = await Promise.all([
+			ymcl.joinPreview(selectedId),
+			ymcl.preLaunchCheck(targetInstance),
+		])
 		requireContext()
 		if (!next.available) throw new Error(next.reason || formatMessage(messages.unavailable))
-		if ((check.pending_changes ?? 0) > 0 || (check.pending_deletions ?? 0) > 0) {
-			updateCheck.value = check
-			launching.value = false
-			const entry = packEntry(!next.has_pack && check.pack_id === next.optional_pack_id)
-			if (!entry) throw new Error(formatMessage(messages.unavailable))
-			const result = await update(entry, { notify: false, instanceId: targetInstance })
-			requireContext()
-			if (!result) throw new Error(formatMessage(messages.failed))
-			if (!result.ok) throw new Error(result.error)
-			await refresh()
-			requireContext()
-			await inspect()
-			requireContext()
-			if (error.value || result.warning || result.update?.skipped_files.length) return
-			launching.value = true
-		}
-		const address = next.launch_address || next.mc_address || server.value.primaryAddress
+		if (
+			!canJoinInstance(selectedId, targetInstance, next, check) ||
+			next.pack_id !== initialPack || next.required_version !== initialVersion ||
+			instanceId.value !== targetInstance
+		) throw new Error(formatMessage(messages.bindingChanged))
+		const address = next.launch_address?.trim() || next.mc_address?.trim() || server.value.primaryAddress?.trim()
 		if (!address) throw new Error(formatMessage(messages.addressMissing))
-		if (!running.length) await run(targetInstance, address)
+		await run(targetInstance, address)
 		if (sameContext()) launched.value = true
 	} catch (cause) {
 		if (sameContext()) requestError.value = ymclErrorMessage(cause)
@@ -656,7 +656,7 @@ onUnmounted(() => {
 					</button>
 				</div>
 				<fieldset
-					v-if="preview && !preview.has_pack && !installed && !busy"
+					v-if="preview?.available && !preview.has_pack && !installed && !busy"
 					class="m-0 mt-4 min-w-0 border-0 p-0"
 				>
 					<legend class="mb-2 text-xs text-white/60">{{ formatMessage(messages.instance) }}</legend>
@@ -755,7 +755,7 @@ onUnmounted(() => {
 					<p v-if="outcome?.update?.skipped_files.length" class="mb-0 mt-3 text-xs text-orange">
 						{{ formatMessage(messages.skipped, { count: outcome.update.skipped_files.length }) }}
 					</p>
-					<p v-else-if="outcome?.update" class="mb-0 mt-3 text-xs text-white/60">
+					<p v-else-if="outcome?.update && !launched && !needsUpdate" class="mb-0 mt-3 text-xs text-white/60">
 						{{
 							formatMessage(messages.changed, {
 								count: outcome.update.staged_files,
@@ -792,7 +792,7 @@ onUnmounted(() => {
 					</p>
 				</details>
 				<nav
-					v-if="!busy && (instanceId || operation)"
+					v-if="!busy && preview?.available && (instanceId || operation)"
 					class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-white/50"
 				>
 					<RouterLink
@@ -836,7 +836,7 @@ onUnmounted(() => {
 			</div>
 			<div
 				v-if="!busy"
-				class="mt-4 flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-3"
+				class="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-3"
 			>
 				<div class="min-w-0 flex-1" role="status" aria-live="polite">
 					<h2
@@ -881,19 +881,20 @@ onUnmounted(() => {
 					<RouterLink to="/create">{{ formatMessage(messages.create) }}</RouterLink>
 				</ButtonStyled>
 				<ButtonStyled
-					v-else-if="(!launched && action !== 'create') || error"
+					v-else-if="(!launched && action !== 'create') || error || !preview?.available"
 					size="large"
 					color="brand"
 				>
 					<button
 						type="button"
-						:disabled="(!error && (!preview || !preview.available)) || props.preview"
+						class="join-button"
+						:disabled="loading || props.preview"
 						@click="execute"
 					>
-						<RefreshCwIcon v-if="error || action === 'update'" /><DownloadIcon
+						<RefreshCwIcon v-if="error || !preview?.available || action === 'update'" /><DownloadIcon
 							v-else-if="action === 'download'"
 						/><PlayIcon v-else />
-						{{ formatMessage(error ? messages.retry : messages[action]) }}
+						{{ formatMessage(error || !preview?.available ? messages.retry : messages[action]) }}
 					</button>
 				</ButtonStyled>
 			</div>
@@ -925,3 +926,14 @@ onUnmounted(() => {
 		</NewModal>
 	</section>
 </template>
+
+<style scoped>
+button.join-button {
+	background: linear-gradient(110deg, #ffedc6, #efc780);
+	color: #352308;
+	border-radius: 1rem;
+}
+button.join-button:hover {
+	background: #ffedc6;
+}
+</style>

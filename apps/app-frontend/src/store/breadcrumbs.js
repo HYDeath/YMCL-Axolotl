@@ -4,8 +4,8 @@ export const useBreadcrumbs = defineStore('breadcrumbsStore', {
 	state: () => ({
 		names: new Map(),
 		icons: new Map(),
-		context: null,
-		rootContext: null,
+		context: /** @type {{ name: string } | null} */ (null),
+		rootContext: /** @type {{ name: string } | null} */ (null),
 	}),
 	actions: {
 		getName(route) {

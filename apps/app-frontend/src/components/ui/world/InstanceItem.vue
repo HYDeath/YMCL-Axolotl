@@ -75,9 +75,10 @@ const loadingModpack = ref(!!props.instance.link?.project_id)
 
 const modpack = ref()
 
-if (props.instance.link?.project_id) {
+const linkedProjectId = props.instance.link?.project_id
+if (linkedProjectId) {
 	nextTick().then(async () => {
-		modpack.value = await get_project(props.instance.link.project_id, 'must_revalidate')
+		modpack.value = await get_project(linkedProjectId, 'must_revalidate')
 		loadingModpack.value = false
 	})
 } else {
@@ -188,7 +189,7 @@ onUnmounted(() => {
 				</div>
 				<div class="flex items-center gap-2 text-sm text-secondary">
 					<div
-						v-tooltip="instance.lastPlayed ? formatDateTime(instance.lastPlayed) : null"
+						v-tooltip="instance.last_played ? formatDateTime(instance.last_played) : null"
 						class="w-fit shrink-0"
 						:class="{ 'cursor-help smart-clickable:allow-pointer-events': lastPlayed }"
 					>

@@ -6395,10 +6395,10 @@
 		"message": "保持在线"
 	},
 	"app.onboarding.welcome.description": {
-		"message": "实例、内容、世界和下载，现在都有了同一个家。正式开玩之前，先快速逛一圈。"
+		"message": "在首页查看服务器公告和更新，使用 QQ 登录后即可选择游戏角色。"
 	},
 	"app.onboarding.welcome.footer": {
-		"message": "一款专为to B设计的启动器，由YuDream Admin Skin驱动。"
+		"message": "璇玑之境 · Minecraft 启动器"
 	},
 	"app.onboarding.welcome.language-label": {
 		"message": "语言"
@@ -8102,7 +8102,7 @@
 		"message": "世界"
 	},
 	"app.settings.tabs.about": {
-		"message": "关于"
+		"message": "关于 YMCL"
 	},
 	"app.settings.tabs.ai": {
 		"message": "AI 功能"
@@ -8360,7 +8360,7 @@
 		"message": "部门"
 	},
 	"app.settings.ymcl-domains.description": {
-		"message": "加入启动器域（YuDream Admin 部署）。当前激活的域会控制导航、页面与主题；个人域即未启用任何域功能的启动器。"
+		"message": "切换站点后，导航、首页和主题会跟随站点更新。切回个人域可使用自己的设置。"
 	},
 	"app.settings.ymcl-domains.login-pending": {
 		"message": "请在浏览器中完成登录…"
@@ -18077,13 +18077,13 @@
 		"message": "置顶"
 	},
 	"app.ymcl.landing.focus-refresh": {
-		"message": "刷新域焦点"
+		"message": "刷新服务器动态"
 	},
 	"app.ymcl.landing.focus-previous": {
-		"message": "上一页域焦点"
+		"message": "上一页动态"
 	},
 	"app.ymcl.landing.focus-next": {
-		"message": "下一页域焦点"
+		"message": "下一页动态"
 	},
 	"app.ymcl.landing.focus-page": {
 		"message": "第 {page} 页"
@@ -18092,13 +18092,13 @@
 		"message": "详情"
 	},
 	"app.ymcl.landing.focus": {
-		"message": "域焦点"
+		"message": "服务器动态"
 	},
 	"app.ymcl.landing.focus-empty": {
-		"message": "暂无域焦点。"
+		"message": "暂无动态"
 	},
 	"app.ymcl.landing.focus-error": {
-		"message": "域焦点加载失败。"
+		"message": "动态加载失败。"
 	},
 	"app.ymcl.landing.focus-hint": {
 		"message": "选择域提供的数据源，在首页聚集公告、活动等焦点内容。"
@@ -18110,7 +18110,10 @@
 		"message": "留空使用域名称"
 	},
 	"app.ymcl.landing.home": {
-		"message": "域首页"
+		"message": "服务器首页"
+	},
+	"app.ymcl.landing.qq-login": {
+		"message": "QQ 登录"
 	},
 	"app.ymcl.landing.image-url": {
 		"message": "图片地址"
@@ -18133,8 +18136,20 @@
 	"app.ymcl.landing.join": {
 		"message": "加入服务器"
 	},
+	"app.ymcl.landing.install-join": {
+		"message": "安装并进入"
+	},
+	"app.ymcl.landing.update-join": {
+		"message": "更新并进入"
+	},
+	"app.ymcl.landing.unconfigured": {
+		"message": "请等待管理员为该服绑定整合包或设置游戏版本。"
+	},
+	"app.ymcl.landing.binding-changed": {
+		"message": "该服的整合包或版本已变更，请重新检查更新。"
+	},
 	"app.ymcl.landing.launch": {
-		"message": "启动并加入"
+		"message": "进入服务器"
 	},
 	"app.ymcl.landing.launched": {
 		"message": "游戏已启动"

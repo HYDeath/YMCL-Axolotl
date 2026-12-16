@@ -549,7 +549,7 @@ function buildDownloadItems(): PopupNotificationProgressItem[] {
 				progress: getLoadingProgress(bar),
 				waiting: !bar.total || bar.total <= 0,
 				// Pack downloads report file counts, so prefer count UI over raw percentage.
-				progressType: isPackDownload ? 'count' : 'percentage',
+				progressType: isPackDownload ? 'count' as const : 'percentage' as const,
 				progressCurrent: bar.current,
 				progressTotal: bar.total,
 			}

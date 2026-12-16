@@ -298,7 +298,7 @@ export function setupCreationModal(
 
 	async function doInstallModpackFile(
 		location: CreatePackLocation,
-		options: { autoCloseMs?: number | null; existingNotify?: { id: number } } = {},
+		options: { autoCloseMs?: number | null; existingNotify?: { id: string | number } } = {},
 	) {
 		const existingNotify = options.existingNotify
 		const installingNotify =

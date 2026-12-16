@@ -22,7 +22,7 @@ const teamAvatarModules = import.meta.glob('./avatars/*', {
 	query: '?url',
 }) as Record<string, string>
 
-export const teamMembers: (TeamMember & { avatarUrl: string })[] = teamData.map((member) => ({
+export const teamMembers: (TeamMember & { avatarUrl: string })[] = teamData.map((member: TeamMember) => ({
 	...member,
 	avatarUrl:
 		member.avatarUrl ||

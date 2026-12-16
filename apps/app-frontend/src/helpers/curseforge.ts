@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 import type { InstallJobSnapshot } from './install'
+import type { CacheBehaviour } from './types'
 
 export type ContentProvider = 'modrinth' | 'curseforge'
 

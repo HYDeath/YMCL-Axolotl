@@ -63,7 +63,7 @@ async function loadBundle() {
 	}
 	try {
 		const bundle = await import('@tauri-apps/api/core').then((core) =>
-			core.invoke('plugin:ymcl|ymcl_bundle_get', { pageId: props.page.id }),
+			core.invoke<{ entry_path: string; bundle_id: string }>('plugin:ymcl|ymcl_bundle_get', { pageId: props.page.id }),
 		)
 		entryUrl.value = convertFileSrc(bundle.entry_path)
 		cleanup = createBridgeListener({

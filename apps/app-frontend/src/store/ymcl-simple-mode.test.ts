@@ -32,6 +32,7 @@ const hooks = registerHooks({
 })
 const { useYmclStore } = await import('./ymcl.ts')
 const { ymcl } = await import('../helpers/ymcl.ts')
+const { launcherSite } = await import('../launcher-brand.ts')
 hooks.deregister()
 
 function mockRuntime(t: TestContext, initialDomains: string[] = []) {
@@ -176,6 +177,61 @@ test('unlocking presentation never dismisses the domain authentication requireme
 	await store.unlockSimpleMode()
 	assert.equal(store.simpleModeActive, false)
 	assert.ok(store.loginRequired)
+})
+
+test('first launch opens the public server home and cancellation keeps the login requirement', async (t) => {
+	mockRuntime(t)
+	const domain = {
+		id: 'official',
+		display_name: '璇玑之境',
+		origin: launcherSite,
+		is_personal: false,
+		is_active: true,
+		capabilities: {
+			protocol_version: 1,
+			capabilities: [],
+			auth: { required: true, methods: [] },
+		},
+	}
+	const site = { domains: [domain], active_domain_id: domain.id }
+	let state = { domains: [] as typeof site.domains, active_domain_id: 'personal' }
+	t.mock.method(ymcl, 'domainsState', async () => state)
+	t.mock.method(ymcl, 'addDomain', async (origin: string) => {
+		assert.equal(origin, launcherSite)
+		return { domains: [domain], active_domain_id: 'personal' }
+	})
+	t.mock.method(ymcl, 'activateDomain', async (id: string) => {
+		assert.equal(id, domain.id)
+		state = site
+		return state
+	})
+	t.mock.method(ymcl, 'session', async () => null)
+	t.mock.method(ymcl, 'refreshManifest', async () => ({
+		...manifest(false), home: { landing: { enabled: true } },
+	}))
+	const store = useYmclStore(createPinia())
+	await store.init(true)
+	assert.ok(store.showDomainLanding)
+	assert.ok(store.loginRequired)
+	assert.equal(store.loginPromptAt, 0)
+	await store.leaveDomainIfLoginRequired()
+	assert.equal(store.activeDomainId, domain.id)
+	store.domains = [{ ...domain, origin: 'https://another.example' }]
+	assert.equal(store.showDomainLanding, false)
+	store.domains = [domain]
+	store.setManifest(manifest(false))
+	assert.equal(store.showDomainLanding, false)
+})
+
+test('a returning player can stay in the personal domain', async (t) => {
+	mockRuntime(t)
+	t.mock.method(ymcl, 'domainsState', async () => ({ domains: [], active_domain_id: 'personal' }))
+	t.mock.method(ymcl, 'manifest', async () => null)
+	const add = t.mock.method(ymcl, 'addDomain')
+	const store = useYmclStore(createPinia())
+	await store.init(false)
+	assert.ok(store.isPersonal)
+	assert.equal(add.mock.callCount(), 0)
 })
 
 test('a late manifest response from the previous domain cannot replace the current policy', async (t) => {

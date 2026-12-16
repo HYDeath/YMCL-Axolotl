@@ -18,12 +18,14 @@ import { useYmclStore } from '@/store/ymcl'
 
 import {
 	type DomainHomeLanding,
+	type DomainHomeSlide,
 	isDomainHomeMediaUrl,
 	normalizeDomainHomeLanding,
 } from './domain-home'
 import DomainHomeFocus from './DomainHomeFocus.vue'
 import DomainHomeLaunch from './DomainHomeLaunch.vue'
 import DomainHomeMusic from './DomainHomeMusic.vue'
+import WebsiteShortcuts from './WebsiteShortcuts.vue'
 import DomainHomeProfile from './DomainHomeProfile.vue'
 import { releaseDomainHomeVideo, useDomainHomeCarousel } from './use-domain-home-carousel'
 import { useDomainHomeVideo } from './use-domain-home-video'
@@ -45,7 +47,7 @@ const domainName = computed(
 	() => store.manifest?.domain?.name || store.activeDomain?.display_name || '',
 )
 const domainLogo = computed(() => store.manifest?.domain?.logo_url || store.activeDomain?.logo_url)
-const slides = computed(() => {
+const slides = computed<DomainHomeSlide[]>(() => {
 	if (config.value.slides.length) return config.value.slides
 	const theme = store.manifest?.theme as { background?: { url?: string } } | undefined
 	const image = theme?.background?.url
@@ -76,14 +78,29 @@ const {
 	reducedMotion: () => reducedMotion.value === 'reduce',
 	video,
 })
-const remoteVideoSource = computed(() =>
-	currentFailed.value
-		? null
-		: resolveDomainImageUrl(currentSlide.value?.video, store.activeDomain?.origin),
+const poster = computed(() =>
+	resolveDomainImageUrl(currentSlide.value?.poster, store.activeDomain?.origin),
 )
+const remoteVideoSource = computed<string | null>((previous) => {
+	if (currentFailed.value) return null
+	const url = resolveDomainImageUrl(currentSlide.value?.video, store.activeDomain?.origin)
+	if (paused.value && poster.value && previous !== url) return null
+	return url
+})
 const videoSource = useDomainHomeVideo(remoteVideoSource, async (url) =>
 	convertFileSrc(await ymcl.cacheHomeVideo(url)),
 )
+const showPlay = computed(() => paused.value || currentFailed.value)
+
+function togglePlayback() {
+	if (currentFailed.value) {
+		changeSlide(slideIndex.value)
+		paused.value = false
+		return
+	}
+	paused.value = !paused.value
+}
+
 const copy = computed(() => ({
 	title:
 		(config.value.copyMode === 'individual' && currentSlide.value?.title) ||
@@ -115,14 +132,17 @@ function onFocusOut(event: FocusEvent) {
 <template>
 	<section
 		class="domain-home box-border h-full min-h-0 gap-[clamp(0.75rem,2vh,1.5rem)] overflow-hidden"
-		:class="{ 'domain-home-preview': preview, 'domain-home-inactive': !active }"
+		:class="{
+			'domain-home-preview': preview,
+			'domain-home-inactive': !active,
+		}"
 		:style="{ '--domain-home-overlay': config.overlay / 100 }"
 	>
 		<div class="domain-home-scenery" aria-hidden="true">
 			<DomainImg
 				v-for="(slide, index) in slides"
-				:key="`${slide.id}:${slide.image}`"
-				:src="slide.image"
+				:key="`${slide.id}:${slide.poster || slide.image}`"
+				:src="slide.poster || slide.image"
 				alt=""
 				class="domain-home-background"
 				:class="{ 'is-current': index === slideIndex }"
@@ -137,6 +157,7 @@ function onFocusOut(event: FocusEvent) {
 					ref="video"
 					:key="`${currentSlide?.id}:${videoSource}`"
 					:src="videoSource"
+					:poster="poster || undefined"
 					:loop="loopVideo"
 					muted
 					playsinline
@@ -151,7 +172,10 @@ function onFocusOut(event: FocusEvent) {
 		<header class="domain-home-header shrink-0">
 			<div class="domain-home-identity">
 				<DomainImg :src="domainLogo" alt="" class="domain-home-logo"
-					><template #fallback><CompassIcon class="domain-home-logo" /></template
+					><template #fallback>
+						<img v-if="store.isLauncherSite" src="@/assets/xuanji.png" alt="" class="domain-home-logo" />
+						<CompassIcon v-else class="domain-home-logo" />
+					</template
 				></DomainImg>
 				<div>
 					<strong>{{ domainName }}</strong
@@ -178,10 +202,11 @@ function onFocusOut(event: FocusEvent) {
 						<p v-if="copy.description" class="domain-home-description">{{ copy.description }}</p>
 					</div>
 				</Transition>
+				<WebsiteShortcuts v-if="store.isLauncherSite && !preview" :active="active" />
 			</div>
-			<div v-if="config.focusSources.length" class="relative min-h-0 min-w-0">
+			<div v-if="config.focusSources.length" class="relative min-h-[12rem] min-w-0">
 				<DomainHomeFocus
-					class="min-h-0 max-h-full min-[901px]:absolute min-[901px]:inset-x-0 min-[901px]:top-1/2 min-[901px]:-translate-y-1/2"
+					class="domain-home-panel absolute inset-x-0 top-1/2 min-h-0 max-h-full -translate-y-1/2"
 					:sources="config.focusSources"
 					:preview="preview"
 				/>
@@ -230,22 +255,23 @@ function onFocusOut(event: FocusEvent) {
 			<button
 				type="button"
 				class="domain-home-circle"
-				:aria-label="formatMessage(paused ? messages.resume : messages.pause)"
-				:aria-pressed="paused"
-				@click="paused = !paused"
+				:aria-label="formatMessage(showPlay ? messages.resume : messages.pause)"
+				:aria-pressed="showPlay"
+				@click="togglePlayback"
 			>
-				<PlayIcon v-if="paused" /><PauseIcon v-else />
+				<PlayIcon v-if="showPlay" /><PauseIcon v-else />
 			</button>
 		</nav>
 
 		<footer
-			class="grid min-h-0 max-h-[60%] shrink-0 grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] grid-rows-[minmax(0,1fr)] items-end gap-6 max-[900px]:flex max-[900px]:flex-col max-[900px]:items-stretch"
+			class="grid min-h-0 max-h-[60%] shrink-0 grid-cols-[minmax(0,1fr)_minmax(22rem,28rem)] grid-rows-[minmax(0,1fr)] items-end gap-6 max-[650px]:flex max-[650px]:flex-col max-[650px]:items-stretch"
 		>
 			<div class="domain-home-ambience flex min-w-0 shrink-0 flex-col items-start gap-3">
-				<DomainHomeProfile v-if="!preview" />
-				<DomainHomeMusic v-if="config.music.url" :music="config.music" :preview="preview" />
+				<DomainHomeProfile v-if="!preview && !store.loginRequired" class="domain-home-panel" />
+				<DomainHomeMusic v-if="config.music.url" class="domain-home-panel" :music="config.music" :preview="preview" />
 			</div>
-			<DomainHomeLaunch :featured-server-id="config.featuredServerId" :preview="preview" />
+			<DomainHomeProfile v-if="store.loginRequired && !preview" class="justify-self-end" />
+			<DomainHomeLaunch v-else class="domain-home-launch" :featured-server-id="config.featuredServerId" :preview="preview" />
 		</footer>
 	</section>
 </template>
@@ -253,6 +279,7 @@ function onFocusOut(event: FocusEvent) {
 <style scoped>
 .domain-home {
 	position: relative;
+	container-type: inline-size;
 	display: flex;
 	flex-direction: column;
 	padding: clamp(1.5rem, 4vw, 3rem);
@@ -266,6 +293,46 @@ function onFocusOut(event: FocusEvent) {
 	height: 38rem;
 	min-height: 38rem;
 	border-radius: var(--radius-xl);
+}
+.domain-home:not(:has(.domain-home-scenery .is-current)) {
+	background: var(--color-bg);
+	color: var(--color-contrast);
+
+	.domain-home-scenery {
+		background:
+			radial-gradient(
+				ellipse at 85% 10%,
+				color-mix(in srgb, var(--color-brand) 18%, transparent),
+				transparent 65%
+			),
+			linear-gradient(145deg, var(--color-raised-bg), var(--color-bg) 80%);
+	}
+	.domain-home-shade {
+		display: none;
+	}
+	.domain-home-identity span,
+	.domain-home-eyebrow,
+	.domain-home-description {
+		color: var(--color-base);
+	}
+	.domain-home-intro h1 {
+		color: var(--color-contrast);
+		text-shadow: none;
+	}
+	.domain-home-panel,
+	.domain-home-launch,
+	.domain-home-carousel {
+		color: white;
+		background: color-mix(in srgb, var(--color-brand) 10%, #1d2835);
+		border-radius: var(--radius-xl);
+	}
+	.domain-home-launch {
+		padding: 1rem;
+	}
+	.domain-home-carousel {
+		align-self: flex-start;
+		padding: 0.25rem;
+	}
 }
 .domain-home-scenery,
 .domain-home-background,
@@ -300,8 +367,8 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-shade {
 	background:
-		linear-gradient(0deg, rgb(5 11 14 / 85%), transparent 65%),
-		linear-gradient(90deg, rgb(5 11 14 / 40%), transparent 80%),
+		linear-gradient(0deg, rgb(5 11 14 / 85%), transparent 50%),
+		linear-gradient(90deg, rgb(5 11 14 / 48%), transparent 60%),
 		rgb(0 0 0 / var(--domain-home-overlay));
 }
 .domain-home-header {
@@ -318,11 +385,14 @@ function onFocusOut(event: FocusEvent) {
 	gap: 0.75rem;
 }
 .domain-home-logo {
-	width: 2.5rem;
-	height: 2.5rem;
+	width: 3.25rem;
+	height: 3.25rem;
 	flex-shrink: 0;
 	border-radius: var(--radius-md);
-	object-fit: cover;
+	object-fit: contain;
+}
+:global(.light-mode .domain-home-identity img.domain-home-logo) {
+	background: #1d2835;
 }
 .domain-home-identity > div {
 	display: flex;
@@ -341,7 +411,7 @@ function onFocusOut(event: FocusEvent) {
 	color: rgb(255 255 255 / 60%);
 }
 .domain-home-main.has-focus {
-	grid-template-columns: minmax(0, 1fr) minmax(16rem, 21rem);
+	grid-template-columns: minmax(0, 1fr) clamp(16.5rem, 31%, 21rem);
 }
 .domain-home-eyebrow {
 	margin: 0 0 1rem;
@@ -351,6 +421,7 @@ function onFocusOut(event: FocusEvent) {
 }
 .domain-home-intro h1 {
 	margin: 0;
+	color: inherit;
 	max-width: 14em;
 	font-size: clamp(2.5rem, 5vw, 4.5rem);
 	font-weight: 700;
@@ -451,10 +522,35 @@ function onFocusOut(event: FocusEvent) {
 	opacity: 0;
 	transform: translateY(-0.5rem);
 }
-@media (max-width: 900px) {
+@container (max-width: 37rem) {
 	.domain-home-main.has-focus {
 		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto minmax(12rem, 1fr);
 	}
+}
+@media (max-height: 620px) {
+	.domain-home {
+		padding-block: 0.75rem;
+		gap: 0.5rem;
+	}
+	.domain-home-main {
+		padding-block: 0.25rem;
+	}
+	.domain-home-eyebrow {
+		margin-bottom: 0.5rem;
+	}
+	.domain-home-logo {
+		width: 2.5rem;
+		height: 2.5rem;
+	}
+}
+@media (min-width: 651px) and (max-width: 900px) {
+	.domain-home > footer {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 66%);
+		gap: 1rem;
+	}
+}
+@media (max-width: 650px) {
 	.domain-home-ambience:empty {
 		display: none;
 	}

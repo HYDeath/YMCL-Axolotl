@@ -13,6 +13,7 @@ import {
 	isYmclUpdateConfigured,
 	type YmclUpdateHistoryRelease,
 } from '@/helpers/ymcl-content'
+import { launcherName, launcherSite } from '@/launcher-brand'
 
 function bilingual(text: string) {
 	return { 'en-US': text, 'zh-CN': text } as const
@@ -43,7 +44,7 @@ function normalizePublishedAt(raw?: string | null): string {
 export function mapYmclReleaseToAnnouncement(
 	release: YmclUpdateHistoryRelease,
 ): LauncherAnnouncement {
-	const titleText = release.title?.trim() || `YMCL ${release.version}`
+	const titleText = release.title?.trim() || `${launcherName} ${release.version}`
 	const changes: Partial<Record<AnnouncementChangeType, readonly { 'en-US': string; 'zh-CN': string }[]>> =
 		{}
 	for (const type of ANNOUNCEMENT_CHANGE_TYPES) {
@@ -93,16 +94,9 @@ export function findYmclAnnouncementByVersion(
 
 export function getUpdatePlatformLabel(): string | null {
 	if (!isYmclUpdateConfigured()) return null
-	return 'YMCL 更新平台（ymcl-content）'
+	return `${launcherName} · 启动器更新`
 }
 
-/** 更新日志按钮默认外链：已配置 YMCL 时优先 YMCL，否则 Axolotl 官网。 */
 export function resolveUpdateChangelogUrl(announcementExternalUrl?: string): string {
-	if (announcementExternalUrl && announcementExternalUrl.trim()) {
-		return announcementExternalUrl.trim()
-	}
-	if (isYmclUpdateConfigured()) {
-		return getYmclChangelogUrl() || 'https://www.axlmc.org/'
-	}
-	return 'https://www.axlmc.org/'
+	return getYmclChangelogUrl(announcementExternalUrl) || launcherSite
 }

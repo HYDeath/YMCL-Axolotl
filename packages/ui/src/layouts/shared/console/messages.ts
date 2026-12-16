@@ -1,6 +1,10 @@
 import { defineMessages } from '#ui/composables/i18n'
 
 export const consoleMessages = defineMessages({
+	crashHeader: {
+		id: 'console.crashHeader',
+		defaultMessage: 'Crash analysis ({findings})',
+	},
 	exportCrashContext: {
 		id: 'console.crash.export-context',
 		defaultMessage: 'Export crash context',

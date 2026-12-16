@@ -35,31 +35,19 @@ withDefaults(
 
 const scrollableAtTop = ref(true)
 const scrollableAtBottom = ref(false)
-const scrollablePane = ref(null)
-let resizeObserver
+const scrollablePane = ref<HTMLElement | null>(null)
+let resizeObserver: ResizeObserver | undefined
 onMounted(() => {
-	resizeObserver = new ResizeObserver(function () {
-		if (scrollablePane.value) {
-			updateFade(
-				scrollablePane.value.scrollTop,
-				scrollablePane.value.offsetHeight,
-				scrollablePane.value.scrollHeight,
-			)
-		}
-	})
+	if (!scrollablePane.value) return
+	resizeObserver = new ResizeObserver(onScroll)
 	resizeObserver.observe(scrollablePane.value)
 })
-onUnmounted(() => {
-	if (resizeObserver) {
-		resizeObserver.disconnect()
-	}
-})
-function updateFade(scrollTop, offsetHeight, scrollHeight) {
+onUnmounted(() => resizeObserver?.disconnect())
+function onScroll() {
+	if (!scrollablePane.value) return
+	const { scrollTop, offsetHeight, scrollHeight } = scrollablePane.value
 	scrollableAtBottom.value = Math.ceil(scrollTop + offsetHeight) >= scrollHeight
 	scrollableAtTop.value = scrollTop <= 0
-}
-function onScroll({ target: { scrollTop, offsetHeight, scrollHeight } }) {
-	updateFade(scrollTop, offsetHeight, scrollHeight)
 }
 </script>
 

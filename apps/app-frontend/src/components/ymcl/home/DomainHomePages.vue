@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { defineMessages, useVIntl } from '@modrinth/ui'
-import { nextTick, ref } from 'vue'
+import { nextTick, ref, watch } from 'vue'
 
 import { useYmclStore } from '@/store/ymcl'
 
@@ -13,9 +13,10 @@ import {
 } from './domain-home-paging'
 import DomainHome from './DomainHome.vue'
 
-defineProps<{
+const props = defineProps<{
 	config: DomainHomeLanding
 	playerName: string | null
+	hasInformation: boolean
 }>()
 
 const store = useYmclStore()
@@ -25,6 +26,13 @@ const informationVisited = ref(page.value === 1)
 const landingPage = ref<HTMLElement>()
 const informationPage = ref<HTMLElement>()
 const gesture = createDomainHomeWheelPager()
+watch(
+	() => props.hasInformation,
+	(enabled) => {
+		if (!enabled) page.value = 0
+	},
+	{ immediate: true },
+)
 const messages = defineMessages({
 	navigation: { id: 'app.ymcl.landing.pages.navigation', defaultMessage: 'Home pages' },
 	landing: { id: 'app.ymcl.landing.pages.landing', defaultMessage: 'Home' },
@@ -70,6 +78,7 @@ function ownsWheel(target: Element, panel: HTMLElement): boolean {
 }
 
 function onWheel(event: WheelEvent) {
+	if (!props.hasInformation) return
 	if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
 		return
 	const panel = page.value === 0 ? landingPage.value : informationPage.value
@@ -93,7 +102,7 @@ function onWheel(event: WheelEvent) {
 		class="relative h-full min-h-0 min-w-0 overflow-hidden"
 		:style="{
 			'--domain-home-page-duration': `${DOMAIN_HOME_PAGE_TRANSITION_MS}ms`,
-			'--domain-home-navigation-space': '3.5rem',
+			'--domain-home-navigation-space': hasInformation ? '3.5rem' : '0px',
 		}"
 		@wheel="onWheel"
 	>
@@ -108,11 +117,13 @@ function onWheel(event: WheelEvent) {
 			<DomainHome :config="config" :player-name="playerName" :active="page === 0" />
 		</section>
 		<div
+			v-if="hasInformation"
 			class="pointer-events-none absolute inset-0 bg-[color-mix(in_srgb,var(--surface-1)_94%,transparent)] backdrop-blur-xl transition-opacity duration-[var(--domain-home-page-duration)] ease-in-out motion-reduce:transition-none"
 			:class="page === 1 ? 'opacity-100' : 'opacity-0'"
 			aria-hidden="true"
 		/>
 		<section
+			v-if="hasInformation"
 			ref="informationPage"
 			class="domain-home-information absolute inset-0 overflow-y-auto overscroll-contain outline-none"
 			:class="{ 'is-current': page === 1, 'pointer-events-none': page !== 1 }"
@@ -136,6 +147,7 @@ function onWheel(event: WheelEvent) {
 			</div>
 		</section>
 		<nav
+			v-if="hasInformation"
 			class="absolute right-2 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-1 transition-colors duration-[var(--domain-home-page-duration)] motion-reduce:transition-none"
 			:class="page === 0 ? 'text-white' : 'text-secondary'"
 			:aria-label="formatMessage(messages.navigation)"

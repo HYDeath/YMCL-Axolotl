@@ -226,7 +226,7 @@ export function useSearch(
 	const filters = computed(() => {
 		const categoryFilters: Record<string, FilterType> = {}
 		const categories = sortedCategories(tags.value, formatCategoryName, locale.value).sort(
-			(a, b) => {
+			(a: Tags['categories'][number], b: Tags['categories'][number]) => {
 				if (
 					a.header === b.header &&
 					a.display_index !== undefined &&
@@ -559,6 +559,7 @@ export function useSearch(
 				supported_project_types: ['mod', 'plugin', 'datapack'],
 				display: 'toggle',
 				query_param: 'a',
+				supports_negative_filter: false,
 				searchable: false,
 				ordering: -1000,
 				options: excludeableProjectTypes.map((target) => ({

@@ -25,8 +25,8 @@
 			/>
 			<ProjectSidebarCreators
 				:members="members"
-				:org-link="() => data.links.website_url"
-				:user-link="(username) => authorLinks[username] ?? data.links.website_url"
+				:org-link="() => data?.links.website_url ?? ''"
+				:user-link="(username) => authorLinks[username] ?? data?.links.website_url ?? ''"
 				link-target="_blank"
 				class="project-sidebar-section"
 			/>
@@ -53,7 +53,7 @@
 				:translated-title="translationActive ? translations.title : undefined"
 				:translated-description="translationActive ? translations.description : undefined"
 				:translation-mode="translationMode"
-				:translation-style="translationStyle"
+				:translation-style="headerTranslationStyle"
 			>
 				<template #actions>
 					<ButtonStyled size="large" type="transparent">
@@ -195,7 +195,7 @@
 				:translation-active="translationActive"
 				:translations="translations"
 				:translation-mode="translationMode"
-				:translation-style="translationStyle"
+				:translation-style="headerTranslationStyle"
 			/>
 			<ProjectPageVersions
 				v-else-if="activeTab === 'versions'"
@@ -227,7 +227,7 @@
 					:active="translationActive"
 					:translations="translations"
 					:mode="translationMode"
-					:style="translationStyle"
+					:translation-style="translationStyle"
 					format="html"
 				/>
 				<p v-else class="m-0">{{ data.description }}</p>
@@ -430,6 +430,10 @@ const translationLoading = ref(false)
 const translations = ref<Record<string, string>>({})
 const translationMode = ref<'bilingual' | 'translation-only'>('bilingual')
 const translationStyle = ref<TranslationStyle>('weakened')
+const headerTranslationStyle = computed(() => {
+	const style = translationStyle.value
+	return style === 'weakened' || style === 'border' || style === 'background' ? style : 'default'
+})
 let projectRequestVersion = 0
 let translationRequestVersion = 0
 
@@ -468,7 +472,7 @@ const favoritePending = computed(() =>
 )
 
 function toggleFavorite() {
-	if (!favoriteSupported.value || !favoriteProjectId.value || favoritePending.value) return
+	if (!isFavoriteContentType(projectType.value) || !favoriteProjectId.value || favoritePending.value) return
 	void contentFavorites
 		.toggle({
 			provider: 'curseforge',
@@ -591,24 +595,30 @@ const data = computed(() => {
 		title: value.name,
 		description: value.summary,
 		body: description.value,
-		project_type: projectType.value,
+		project_type: projectType.value === 'world' ? 'project' as const : projectType.value as Exclude<typeof projectType.value, 'world'>,
 		downloads: value.downloadCount,
 		followers: 0,
 		icon_url: getCurseForgeImageUrl(value.logo?.thumbnailUrl),
-		color: null,
-		status: 'approved',
+		color: undefined,
+		status: 'approved' as const,
+		requested_status: 'approved' as const,
+		organization: '',
+		team: '',
+		team_id: '',
+		thread_id: '',
+		monetization_status: 'demonetized' as const,
 		categories: value.categories.map((category) => category.slug),
 		additional_categories: [],
 		versions: files.value.map((file) => file.id.toString()),
 		game_versions: minecraftVersions.value,
 		loaders: projectLoaders.value,
-		client_side: 'unknown',
-		server_side: 'unknown',
+		client_side: 'unknown' as const,
+		server_side: 'unknown' as const,
 		published: value.dateCreated,
 		approved: value.dateReleased || value.dateCreated,
 		updated: value.dateModified,
-		queued: null,
-		license: { id: 'LicenseRef-Unknown', name: 'Unknown', url: null },
+		queued: '',
+		license: { id: 'LicenseRef-Unknown', name: 'Unknown', url: '' },
 		issues_url: value.links.issuesUrl ?? '',
 		source_url: value.links.sourceUrl ?? '',
 		wiki_url: value.links.wikiUrl ?? '',
@@ -618,12 +628,13 @@ const data = computed(() => {
 		links: {
 			website_url: value.links.websiteUrl ?? '',
 		},
-		gallery: value.screenshots.map((screenshot) => ({
+		gallery: value.screenshots.map((screenshot, ordering) => ({
+			ordering,
 			title: screenshot.title,
 			description: '',
 			created: value.dateModified,
-			url: getCurseForgeImageUrl(screenshot.thumbnailUrl, 960),
-			raw_url: getCurseForgeImageUrl(screenshot.url, 1920),
+			url: getCurseForgeImageUrl(screenshot.thumbnailUrl, 960) ?? screenshot.url ?? '',
+			raw_url: getCurseForgeImageUrl(screenshot.url, 1920) ?? screenshot.url ?? '',
 			featured: false,
 		})),
 	}
@@ -658,10 +669,11 @@ const versions = computed(() =>
 		const gameVersions = file.gameVersions.filter((version) => /^\d+\.\d+/.test(version))
 		return {
 			id: file.id.toString(),
+			author_id: project.value?.authors[0]?.id.toString() ?? '',
 			project_id: project.value?.id.toString() ?? '',
 			name: file.displayName,
 			version_number: file.displayName,
-			version_type: file.releaseType === 1 ? 'release' : file.releaseType === 2 ? 'beta' : 'alpha',
+			version_type: file.releaseType === 1 ? 'release' as const : file.releaseType === 2 ? 'beta' as const : 'alpha' as const,
 			date_published: file.fileDate,
 			downloads: file.downloadCount,
 			game_versions: gameVersions,
@@ -672,11 +684,11 @@ const versions = computed(() =>
 					size: file.fileLength,
 					url: file.downloadUrl ?? '',
 					primary: true,
-					hashes: {},
+					hashes: { sha512: '', sha1: '' },
 				},
 			],
 			featured: false,
-			status: 'listed',
+			status: 'listed' as const,
 			changelog: '',
 			dependencies: [],
 			displayUrlEnding: file.id.toString(),
@@ -806,7 +818,8 @@ async function installSelected(fileId: string | null) {
 			return
 		}
 		const target = contentSelection.targetInstance.value
-		const expectedLoader = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 }[target.loader]
+		const loaderIds: Record<string, number | undefined> = { forge: 1, fabric: 4, quilt: 5, neoforge: 6 }
+			const expectedLoader = loaderIds[target.loader]
 		let resolvedFileId: string | number | null = fileId
 		if (!resolvedFileId && !usesTargetGameVersion(projectType.value)) {
 			resolvedFileId = files.value.find((file) => file.isAvailable)?.id ?? null
@@ -908,8 +921,8 @@ async function translateProject() {
 			},
 		}
 		const allSegments = [
-			{ id: 'title', text: data.value.title, format: 'plain' },
-			{ id: 'description', text: data.value.description, format: 'plain' },
+			{ id: 'title', text: data.value.title, format: 'plain' as const },
+			{ id: 'description', text: data.value.description, format: 'plain' as const },
 			...projectGalleryTranslationSegments(data.value.gallery),
 			...prepared.segments,
 		]

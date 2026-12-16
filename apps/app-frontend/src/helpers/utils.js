@@ -16,6 +16,7 @@ export async function areUpdatesEnabled() {
 	return await invoke('are_updates_enabled')
 }
 
+/** @param {string | null} [updateBase] */
 export async function checkAppUpdate(channel = 'release', updateBase = null) {
 	return await invoke('check_app_update', { channel, updateBase })
 }

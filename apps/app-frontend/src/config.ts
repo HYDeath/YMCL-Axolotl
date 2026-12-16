@@ -1,9 +1,11 @@
+import { launcherSite } from './launcher-brand'
+
 const trimTrailingSlash = (url: string) => url.replace(/\/$/, '')
 
 export const AxolotlBrandConfig = Object.freeze({
 	productName: 'YMCL (YuDream Launcher)',
 	shortProductName: 'YMCL',
-	website: 'https://www.axlmc.org/',
+	website: launcherSite,
 	repositoryUrl: 'https://github.com/mcyudream/YMCL-Axolotl',
 	supportUrl: 'https://github.com/mcyudream/YMCL-Axolotl/issues',
 	bundleIdentifier: 'red.ghs.axolotl',

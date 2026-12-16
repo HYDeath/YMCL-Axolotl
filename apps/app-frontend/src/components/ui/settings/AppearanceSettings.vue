@@ -638,10 +638,14 @@ async function setupNativeBackgroundDrop() {
 					return
 				}
 
-				const path = payload.paths?.find((item) => isCustomBackgroundImagePath(item))
+				if (payload.type === 'over') {
+			isBackgroundDragActive.value = pointInBackgroundPreview(payload.position)
+			return
+		}
+		const path = payload.paths.find((item) => isCustomBackgroundImagePath(item))
 				const inside = pointInBackgroundPreview(payload.position)
 
-				if (payload.type === 'enter' || payload.type === 'over') {
+				if (payload.type === 'enter') {
 					isBackgroundDragActive.value = Boolean(path && inside)
 					return
 				}

@@ -2,7 +2,7 @@ import vue from '@vitejs/plugin-vue'
 import { existsSync, readFileSync, statSync } from 'fs'
 import { extname, resolve, sep } from 'path'
 import { fileURLToPath } from 'url'
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import vueDevTools from 'vite-plugin-vue-devtools'
 import svgLoader from 'vite-svg-loader'
 
@@ -18,7 +18,7 @@ const blockbenchRoot = resolve(projectRootDir, '../../third-party/blockbench')
 // instance can run next to the normal one.
 const devPort = Number(process.env.YMCL_DEV_PORT) || 5201
 
-function blockbenchSkinDevAssets() {
+function blockbenchSkinDevAssets(): Plugin {
 	return {
 		name: 'blockbench-skin-dev-assets',
 		configureServer(server) {
@@ -34,7 +34,7 @@ function blockbenchSkinDevAssets() {
 					next()
 					return
 				}
-				const contentTypes = {
+				const contentTypes: Record<string, string> = {
 					'.css': 'text/css; charset=utf-8',
 					'.html': 'text/html; charset=utf-8',
 					'.ico': 'image/x-icon',

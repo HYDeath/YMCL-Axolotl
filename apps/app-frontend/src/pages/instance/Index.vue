@@ -859,6 +859,7 @@ const handlePlayServer = async () => {
 }
 
 const repairInstance = async () => {
+	if (!instance.value) return
 	if (
 		instance.value.install_stage !== 'pack_installed' &&
 		(instance.value.link?.type === 'modrinth_modpack' ||
@@ -977,13 +978,13 @@ const unlistenInstances = await instance_listener(
 			}
 			return
 		}
-		instance.value = await get(props.id).catch((err) => {
+		instance.value = (await get(props.id).catch((err) => {
 			if (String(err).includes('not managed')) {
 				router.push({ path: '/' })
 				return undefined
 			}
-			return handleError(err)
-		})
+			handleError(err)
+		})) ?? undefined
 		if (!instance.value?.link?.project_id) {
 			linkedProjectV3.value = undefined
 			isServerInstance.value = false
@@ -1028,7 +1029,7 @@ onUnmounted(() => {
 	unlistenProcesses()
 	unlistenInstances()
 	const instanceId = displayedInstanceRoute.value.params.id
-	if (instanceId) {
+	if (typeof instanceId === 'string') {
 		const { destroy } = useInstanceConsole(instanceId)
 		destroy()
 	}

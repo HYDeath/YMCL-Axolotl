@@ -70,7 +70,7 @@ function loadMonaco(): Promise<typeof Monaco> {
 			require(['vs/editor/editor.main'], (loadedMonaco: typeof Monaco) => resolve(loadedMonaco))
 		}
 
-		if (window.require) {
+		if (typeof window.require === 'function') {
 			initialize()
 			return
 		}

@@ -546,7 +546,7 @@ async function switchRole(roleId: string) {
 								{{ formatMessage(messages.activate) }}
 							</button>
 						</ButtonStyled>
-						<ButtonStyled type="danger" circular>
+						<ButtonStyled color="red" circular>
 							<button
 								v-tooltip="formatMessage(messages.remove)"
 								:disabled="ymclStore.loadingManifest"
@@ -753,7 +753,7 @@ async function switchRole(roleId: string) {
 							{{ ymclStore.session.session.permissions.join(' · ') }}
 						</div>
 					</div>
-					<ButtonStyled type="danger">
+					<ButtonStyled color="red">
 						<button @click="signOut">
 							<LogOutIcon />
 							{{ formatMessage(messages.signOut) }}

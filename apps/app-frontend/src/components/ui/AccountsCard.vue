@@ -276,7 +276,7 @@
 					:disabled="loginDisabled"
 					:placeholder="formatMessage(messages.usernamePlaceholder)"
 					autocomplete="off"
-					maxlength="16"
+					:maxlength="16"
 					@keyup.enter="addOfflineAccount()"
 				/>
 			</label>
@@ -306,8 +306,8 @@
 					:disabled="loginDisabled"
 					:placeholder="formatMessage(messages.customUuidPlaceholder)"
 					autocomplete="off"
-					spellcheck="false"
-					maxlength="36"
+					:spellcheck="false"
+					:maxlength="36"
 					@keyup.enter="addOfflineAccount()"
 				/>
 			</label>
@@ -468,7 +468,7 @@ import type { Ref } from 'vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import axolotlLogo from '@/assets/axolotl.png'
+import axolotlLogo from '@/assets/xuanji.png'
 import steveSkinTexture from '@/assets/skins/steve.png?inline'
 import MinecraftLoginModal from '@/components/ui/MinecraftLoginModal.vue'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
@@ -1341,7 +1341,7 @@ async function copyAccountUuid(account: MinecraftCredential) {
 	}
 }
 
-const unlisten = await process_listener(async (e) => {
+const unlisten = await process_listener(async (e: { event: string }) => {
 	if (e.event === 'launched') {
 		await refreshValues()
 	}

@@ -5,14 +5,14 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
-		"build": "vue-tsc --noEmit && vite build",
+		"build": "pnpm run tsc:check && vite build",
 		"contributors:sync": "node ../../scripts/axolotl/sync-contributors.mjs",
-		"tsc:check": "vue-tsc --noEmit",
+		"tsc:check": "vue-tsc --noEmit -p tsconfig.app.json && vue-tsc --noEmit -p tsconfig.node.json",
 		"lint": "eslint . && prettier --check .",
 		"fix": "eslint . --fix && prettier --write .",
 		"intl:extract": "formatjs extract \"src/**/*.{vue,ts,tsx,js,jsx,mts,cts,mjs,cjs}\" --ignore \"**/*.d.ts\" --ignore node_modules --out-file src/locales/en-US/index.json --format crowdin --preserve-whitespace",
 		"intl:prune-local": "pnpm -w scripts i18n-icu-contract prune-local --scope apps/app-frontend",
-		"test": "vue-tsc --noEmit && node --test \"src/**/*.test.ts\""
+		"test": "pnpm run tsc:check && node --test \"src/**/*.test.ts\""
 	},
 	"dependencies": {
 		"@dnd-kit/vue": "^0.5.0",

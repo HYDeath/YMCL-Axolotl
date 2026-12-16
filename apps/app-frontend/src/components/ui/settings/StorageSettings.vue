@@ -45,7 +45,7 @@ const instancesCategory = computed(
 	() => categories.value.find((category) => category.type === 'instances') ?? null,
 )
 
-const categoryLabels: Record<StorageNodeType, MessageDescriptor> = {
+const categoryLabels: Partial<Record<StorageNodeType, MessageDescriptor>> = {
 	instances: storageMessages.instanceData,
 	cache: storageMessages.cacheData,
 	meta: storageMessages.metaData,
@@ -54,7 +54,7 @@ const categoryLabels: Record<StorageNodeType, MessageDescriptor> = {
 }
 
 // 醒目高对比度色彩配置
-const categoryColors: Record<StorageNodeType, { actual: string; symlink: string }> = {
+const categoryColors: Partial<Record<StorageNodeType, { actual: string; symlink: string }>> = {
 	instances: { actual: 'var(--color-green)', symlink: '#06b6d4' }, // 翡翠绿 / 亮青
 	cache: { actual: 'var(--color-orange)', symlink: '#eab308' }, // 琥珀黄 / 明黄
 	meta: { actual: 'var(--color-purple)', symlink: '#ec4899' }, // 靛紫 / 靓粉
@@ -303,7 +303,7 @@ const chartSlices = computed(() => {
 
 	// 拆分实体与软链接
 	for (const cat of mainCategories.value) {
-		const baseLabel = formatMessage(categoryLabels[cat.type])
+		const baseLabel = formatMessage(categoryLabels[cat.type] ?? storageMessages.other)
 
 		if (cat.size.actual > 0) {
 			items.push({
@@ -312,7 +312,7 @@ const chartSlices = computed(() => {
 				label: baseLabel,
 				sizeBytes: cat.size.actual,
 				formattedSize: formatBytes(cat.size.actual),
-				color: categoryColors[cat.type].actual,
+				color: (categoryColors[cat.type] ?? categoryColors.other!).actual,
 				isSymlink: false,
 			})
 		}
@@ -324,7 +324,7 @@ const chartSlices = computed(() => {
 				label: `${baseLabel} (${formatMessage(storageMessages.symlinkLabel)})`,
 				sizeBytes: cat.size.symlink,
 				formattedSize: formatBytes(cat.size.symlink),
-				color: categoryColors[cat.type].symlink,
+				color: (categoryColors[cat.type] ?? categoryColors.other!).symlink,
 				isSymlink: true,
 			})
 		}

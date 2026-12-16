@@ -82,7 +82,7 @@ defineExpose({ show })
 				:placeholder="formatMessage(messages.placeholder)"
 				:disabled="ymclStore.adding"
 				autocomplete="off"
-				spellcheck="false"
+				:spellcheck="false"
 				inputmode="url"
 				wrapper-class="w-full"
 				@keyup.enter="confirm"

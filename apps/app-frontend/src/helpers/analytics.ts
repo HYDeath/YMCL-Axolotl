@@ -18,6 +18,9 @@ type AnalyticsEventMap = {
 	InstanceDuplicate: InstanceProperties
 	InstanceRepair: InstanceProperties
 	InstanceSetIcon: Record<string, never>
+	YggdrasilAccountAdd: Record<string, never>
+	OfflineAccountAdd: Record<string, never>
+	InstanceRemove: InstanceProperties
 	InstanceRemoveIcon: Record<string, never>
 	InstanceUpdateAll: InstanceProperties & { count: number; selected: boolean }
 	InstanceProjectUpdate: InstanceProperties & { id: string; name: string; project_type: string }
@@ -27,6 +30,7 @@ type AnalyticsEventMap = {
 		project_type: string
 		disabled: boolean
 	}
+	InstanceProjectRollback: InstanceProperties & { id?: string; name: string; project_type: string }
 	InstanceProjectRemove: InstanceProperties & { id: string; name: string; project_type: string }
 	ProjectInstall: ProjectProperties & { version_id: string; title: string; source: string }
 	ProjectInstallStart: { source: string }

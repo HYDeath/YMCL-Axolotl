@@ -12,7 +12,8 @@ import { edit } from '@/helpers/instance'
 import { get } from '@/helpers/settings.ts'
 import { injectInstanceSettings } from '@/providers/instance-settings'
 
-import type { AppSettings, Hooks } from '../../../helpers/types'
+import type { AppSettings } from '../../../helpers/settings'
+import type { Hooks } from '../../../helpers/types'
 
 const { handleError } = injectNotificationManager()
 const { formatMessage } = useVIntl()
@@ -150,9 +151,9 @@ function normalizeLaunchPreparationTimeout() {
 			autocomplete="off"
 			:disabled="!overrideLaunchPreparationTimeout"
 			type="number"
-			min="30"
-			max="600"
-			step="1"
+			:min="30"
+			:max="600"
+			:step="1"
 			wrapper-class="w-full my-2.5"
 			@blur="normalizeLaunchPreparationTimeout"
 		/>

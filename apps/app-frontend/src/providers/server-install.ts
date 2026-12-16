@@ -154,7 +154,7 @@ export function createServerInstall(opts: {
 					: []),
 				{
 					label: 'Instance',
-					action: () => opts.router.push(`/instance/${encodeURIComponent(project.id)}`),
+					action: () => void opts.router.push(`/instance/${encodeURIComponent(project.id)}`),
 				},
 			],
 			autoCloseMs: null,
@@ -189,7 +189,7 @@ export function createServerInstall(opts: {
 					: []),
 				{
 					label: 'Instance',
-					action: () => opts.router.push(`/instance/${encodeURIComponent(instance.id)}`),
+					action: () => void opts.router.push(`/instance/${encodeURIComponent(instance.id)}`),
 				},
 			],
 			autoCloseMs: null,

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import type { YmclJoinPreview, YmclUpdateCheck } from '../../../helpers/ymcl.ts'
-import { inspectDomainHomeServer } from './domain-home-inspection.ts'
+import { canJoinInstance, inspectDomainHomeServer } from './domain-home-inspection.ts'
 
 function deferred<T>() {
 	let resolve!: (value: T) => void
@@ -75,4 +75,18 @@ test('each server inspection checks only its own installed instance', async () =
 	)
 	assert.deepEqual(checked, ['instance-b'])
 	assert.equal(result?.check, check)
+})
+
+test('direct join refuses a different server, pack, instance or unfinished update', () => {
+	const ready = {
+		available: true, server_id: 'a', has_pack: true, pack_id: 'alpha', target_version: '2', features: [],
+		installed: { instance_id: 'local-a', pack_id: 'alpha', up_to_date: true },
+	}
+	const local = { managed: true, server_id: 'a', pack_id: 'alpha', current_version: '2' }
+	assert.equal(canJoinInstance('a', 'local-a', ready, local), true)
+	assert.equal(canJoinInstance('b', 'local-a', ready, local), false)
+	assert.equal(canJoinInstance('a', 'local-b', ready, local), false)
+	for (const change of [{ server_id: 'b' }, { pack_id: 'beta' }, { current_version: '1' }, { pending_changes: 1 }, { skipped_files: ['mod.jar'] }]) {
+		assert.equal(canJoinInstance('a', 'local-a', ready, { ...local, ...change }), false)
+	}
 })

@@ -62,8 +62,8 @@ test('matches Minecraft preview text shadow colors', () => {
 })
 
 test('keeps multiline text and formatting in generated output', () => {
-	const document = {
-		lines: [[{ text: 'A', formats: ['bold', 'italic'] as const }], [{ text: 'B', formats: [] }]],
+	const document: Parameters<typeof generateGradientOutput>[0] = {
+		lines: [[{ text: 'A', formats: ['bold', 'italic'] }], [{ text: 'B', formats: [] }]],
 	}
 	assert.equal(
 		generateGradientOutput(document, ['#123456', '#ABCDEF'], 'vanilla', options),
@@ -76,7 +76,7 @@ test('keeps multiline text and formatting in generated output', () => {
 })
 
 test('uses the selected legacy control character and resets formatting with the next color', () => {
-	const document = {
+	const document: Parameters<typeof generateGradientOutput>[0] = {
 		lines: [
 			[
 				{ text: 'A', formats: ['bold'] as TextFormat[] },

@@ -393,7 +393,7 @@ export function availablePredefinedStrategies(plan: InstanceUpgradePlan) {
 const IRIS_MODRINTH_PROJECT_ID = 'YL57xq9U'
 
 export function inferShaderRuntime(
-	instance: GameInstance,
+	instance: Pick<GameInstance, 'loader'> & { loader_components: Pick<GameInstance['loader_components'][number], 'kind'>[] },
 	snapshot: InstanceContentSnapshot | undefined,
 ): ShaderRuntime {
 	if (

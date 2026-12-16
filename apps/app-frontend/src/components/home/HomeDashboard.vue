@@ -451,7 +451,7 @@ function moveWidget(index: number, direction: -1 | 1) {
 }
 
 function widgetOptions(widget: HomeWidgetPlacement, index: number) {
-	const sizeOptions = HOME_WIDGET_SIZE_OPTIONS[widget.kind]
+	const sizeOptions = HOME_WIDGET_SIZE_OPTIONS[widget.kind as keyof typeof HOME_WIDGET_SIZE_OPTIONS]
 	return [
 		...(widget.kind === 'greeting'
 			? [
@@ -612,7 +612,7 @@ defineExpose({ openWidgetPicker, setLayout })
 											{{ formatMessage(messages.recentItems, { count: limit }) }}
 										</template>
 										<template
-											v-for="size in HOME_WIDGET_SIZE_OPTIONS[widget.kind]"
+											v-for="size in HOME_WIDGET_SIZE_OPTIONS[widget.kind as keyof typeof HOME_WIDGET_SIZE_OPTIONS]"
 											#[`size-${size}`]
 											:key="size"
 										>

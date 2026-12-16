@@ -1,3 +1,4 @@
+/// <reference lib="webworker" />
 import * as deepslate from 'deepslate'
 
 import type { SchematicBlockState } from './backend'
@@ -198,7 +199,7 @@ function appendFallbackCube(
 	})
 	const faces: Array<[keyof typeof cull, ReturnType<typeof vertex>[]]> = [
 		[
-			'up',
+			deepslate.Direction.UP,
 			[
 				vertex(x, y + 1, z + 1, u0, v1),
 				vertex(x + 1, y + 1, z + 1, u1, v1),
@@ -207,7 +208,7 @@ function appendFallbackCube(
 			],
 		],
 		[
-			'down',
+			deepslate.Direction.DOWN,
 			[
 				vertex(x, y, z, u0, v0),
 				vertex(x + 1, y, z, u1, v0),
@@ -216,7 +217,7 @@ function appendFallbackCube(
 			],
 		],
 		[
-			'south',
+			deepslate.Direction.SOUTH,
 			[
 				vertex(x, y, z + 1, u0, v1),
 				vertex(x + 1, y, z + 1, u1, v1),
@@ -225,7 +226,7 @@ function appendFallbackCube(
 			],
 		],
 		[
-			'north',
+			deepslate.Direction.NORTH,
 			[
 				vertex(x + 1, y, z, u0, v1),
 				vertex(x, y, z, u1, v1),
@@ -234,7 +235,7 @@ function appendFallbackCube(
 			],
 		],
 		[
-			'east',
+			deepslate.Direction.EAST,
 			[
 				vertex(x + 1, y, z + 1, u0, v1),
 				vertex(x + 1, y, z, u1, v1),
@@ -243,7 +244,7 @@ function appendFallbackCube(
 			],
 		],
 		[
-			'west',
+			deepslate.Direction.WEST,
 			[
 				vertex(x, y, z, u0, v1),
 				vertex(x, y, z + 1, u1, v1),

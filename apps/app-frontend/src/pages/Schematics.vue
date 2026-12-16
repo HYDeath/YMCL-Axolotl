@@ -27,7 +27,7 @@ const { formatMessage } = useVIntl()
 const route = useRoute()
 const router = useRouter()
 const search = ref(typeof route.query.q === 'string' ? route.query.q : '')
-const source = computed(() => (isSchematicSource(route.query.source) ? route.query.source : 'all'))
+const source = computed<SchematicSource | 'all'>(() => (isSchematicSource(route.query.source) ? route.query.source : 'all'))
 const query = computed(() => (typeof route.query.q === 'string' ? route.query.q : ''))
 const page = computed(() => Math.max(1, Math.min(10000, Number(route.query.page) || 1)))
 const sourceOptions = computed(() => [

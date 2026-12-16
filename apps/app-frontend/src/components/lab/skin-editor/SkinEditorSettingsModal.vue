@@ -102,7 +102,7 @@ defineExpose({ show })
 				<Toggle
 					:model-value="draft.autoSaveEnabled"
 					:aria-label="formatMessage(messages.autoSave)"
-					@update:model-value="toggleAutoSave"
+					@update:model-value="toggleAutoSave(!!$event)"
 				/>
 			</div>
 
@@ -137,7 +137,7 @@ defineExpose({ show })
 					:model-value="draft.warnBeforeLeave || !draft.autoSaveEnabled"
 					:disabled="!draft.autoSaveEnabled"
 					:aria-label="formatMessage(messages.warnBeforeLeave)"
-					@update:model-value="draft.warnBeforeLeave = $event"
+					@update:model-value="draft.warnBeforeLeave = !!$event"
 				/>
 			</div>
 		</div>

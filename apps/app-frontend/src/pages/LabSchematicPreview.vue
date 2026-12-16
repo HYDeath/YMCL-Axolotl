@@ -1334,7 +1334,8 @@ function openRecent(record: RecentSchematic) {
 function formatSource(record: RecentSchematic) {
 	if (record.source.kind === 'external') return record.source.path
 	if (record.source.kind === 'remote') return `${record.source.source} · ${record.source.fileName}`
-	const instance = instances.value.find((item) => item.id === record.source.instanceId)
+	const { instanceId } = record.source
+	const instance = instances.value.find((item) => item.id === instanceId)
 	return `${instance?.name ?? record.source.instanceId} · schematics/${record.source.relativePath}`
 }
 
@@ -1369,9 +1370,10 @@ async function setupNativeDrop() {
 				dragging.value = false
 				return
 			}
-			const path = payload.paths?.find((item) => /\.(litematic|schem)$/i.test(item))
+			if (payload.type === 'over') return
+			const path = payload.paths.find((item) => /\.(litematic|schem)$/i.test(item))
 			const inside = pointInWorkspace(payload.position)
-			if (payload.type === 'enter' || payload.type === 'over')
+			if (payload.type === 'enter')
 				dragging.value = Boolean(path && inside)
 			if (payload.type === 'drop') {
 				dragging.value = false

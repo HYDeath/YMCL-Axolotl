@@ -566,11 +566,13 @@ const installContext = computed<BrowseInstallContext | null>(() => {
 })
 
 function isInstalling(project: FavoriteProject) {
+	if (project.provider === 'mcarchive') return false
 	const key = makeContentSelectionKey(project.provider, project.projectId)
 	return installingKeys.value.has(key) || contentSelection.isInstalling(key)
 }
 
 function isSelected(project: FavoriteProject) {
+	if (project.provider === 'mcarchive') return false
 	return contentSelection.isSelected(makeContentSelectionKey(project.provider, project.projectId))
 }
 
@@ -603,6 +605,7 @@ async function getModrinthVersions(projectId: string) {
 }
 
 async function toggleProjectSelection(project: FavoriteProject) {
+	if (project.provider === 'mcarchive') return
 	if (project.unavailable) return
 	if (!contentSelection.targetInstance.value) {
 		await contentSelection.refreshInstances(queryValue(route.query.i) || undefined)
@@ -797,7 +800,7 @@ onMounted(async () => {
 						<ButtonStyled
 							v-for="option in favoriteTypeOptions"
 							:key="option.id"
-							:type="filter === option.id ? 'filled' : 'transparent'"
+							:type="filter === option.id ? 'highlight' : 'transparent'"
 						>
 							<button
 								class="flex w-full !justify-start text-left"
@@ -827,7 +830,7 @@ onMounted(async () => {
 						<ButtonStyled
 							v-for="option in displayModeOptions"
 							:key="option.id"
-							:type="displayMode === option.id ? 'filled' : 'transparent'"
+							:type="displayMode === option.id ? 'highlight' : 'transparent'"
 						>
 							<button
 								class="flex w-full items-center gap-2 !justify-start text-left"
@@ -889,7 +892,7 @@ onMounted(async () => {
 							:size="displayMode === 'compact' ? 'small' : 'standard'"
 						>
 							<button
-								:disabled="isInstalling(project)"
+								:disabled="project.provider === 'mcarchive' || isInstalling(project)"
 								@click.stop="toggleProjectSelection(project)"
 							>
 								<SpinnerIcon v-if="isInstalling(project)" class="animate-spin" />
