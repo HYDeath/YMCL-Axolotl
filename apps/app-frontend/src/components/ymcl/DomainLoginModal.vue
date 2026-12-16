@@ -46,6 +46,8 @@ const step = ref<'form' | 'profiles' | 'character'>('form')
 const mode = ref<'login' | 'register'>('login')
 const pendingProfiles = ref<YggProfile[]>([])
 const externalProviders = ref<YmclExternalProvider[]>([])
+const providersLoading = ref(false)
+const providersFailed = ref(false)
 const oauthInFlight = ref(false)
 /**
  * Bumped on cancel/close so an in-flight login that lands later (its HTTP
@@ -57,20 +59,16 @@ let attemptId = 0
 const domainName = computed(() => ymclStore.activeDomain?.display_name ?? '')
 const auth = computed(() => ymclStore.activeDomain?.capabilities?.auth)
 const authMethods = computed(() => auth.value?.methods ?? [])
-const hasOauth = computed(() =>
-	authMethods.value.some((method) => method.type === 'oauth-web'),
-)
+const hasOauth = computed(() => authMethods.value.some((method) => method.type === 'oauth-web'))
+/** Username/password sign-in is shown only when the domain advertises it. */
+const hasPassword = computed(() => authMethods.value.some((method) => method.type === 'password'))
 const registrationEnabled = computed(
-	() => auth.value?.registration?.enabled !== false,
+	() => hasPassword.value && auth.value?.registration?.enabled !== false,
 )
-const formValid = computed(
-	() => username.value.trim().length > 0 && password.value.length > 0,
-)
+const formValid = computed(() => username.value.trim().length > 0 && password.value.length > 0)
 const registerValid = computed(
 	() =>
-		username.value.trim().length > 0 &&
-		email.value.trim().length > 0 &&
-		password.value.length > 0,
+		username.value.trim().length > 0 && email.value.trim().length > 0 && password.value.length > 0,
 )
 const characterValid = computed(() => characterName.value.trim().length >= 3)
 
@@ -146,8 +144,7 @@ const messages = defineMessages({
 	},
 	characterDescription: {
 		id: 'app.ymcl.domain-login.character.description',
-		defaultMessage:
-			'该域账号还没有 Minecraft 角色。请先创建角色，才能完成登录并进入游戏。',
+		defaultMessage: '该域账号还没有 Minecraft 角色。请先创建角色，才能完成登录并进入游戏。',
 	},
 	characterNameLabel: {
 		id: 'app.ymcl.domain-login.character.name',
@@ -169,6 +166,19 @@ const messages = defineMessages({
 		id: 'app.ymcl.domain-login.external.pending',
 		defaultMessage: '请在浏览器中完成第三方登录…',
 	},
+	externalDescription: {
+		id: 'app.ymcl.domain-login.external.description',
+		defaultMessage:
+			'使用第三方账号登录。登录后会同时关联该域的 Minecraft（Yggdrasil）角色，无需再单独添加账号。',
+	},
+	externalLoading: {
+		id: 'app.ymcl.domain-login.external.loading',
+		defaultMessage: '正在加载登录方式…',
+	},
+	externalLoadFailed: {
+		id: 'app.ymcl.domain-login.external.load-failed',
+		defaultMessage: '无法加载登录方式，请检查网络后重试。',
+	},
 })
 
 onMounted(() => {
@@ -176,10 +186,15 @@ onMounted(() => {
 })
 
 async function loadExternalProviders() {
+	providersLoading.value = true
+	providersFailed.value = false
 	try {
 		externalProviders.value = await ymcl.externalProviders(ymclStore.activeDomainId)
 	} catch {
 		externalProviders.value = []
+		providersFailed.value = true
+	} finally {
+		providersLoading.value = false
 	}
 }
 
@@ -227,7 +242,7 @@ async function completeSignIn(credential: YggCredential | null) {
 }
 
 async function submit() {
-	if (!formValid.value || busy.value) return
+	if (!hasPassword.value || !formValid.value || busy.value) return
 	error.value = null
 	notice.value = null
 	busy.value = true
@@ -246,17 +261,13 @@ async function submit() {
 }
 
 async function submitRegister() {
-	if (!registerValid.value || busy.value) return
+	if (!registrationEnabled.value || !registerValid.value || busy.value) return
 	error.value = null
 	notice.value = null
 	busy.value = true
 	const id = ++attemptId
 	try {
-		await ymclStore.register(
-			username.value.trim(),
-			email.value.trim(),
-			password.value,
-		)
+		await ymclStore.register(username.value.trim(), email.value.trim(), password.value)
 		if (id !== attemptId) return
 		// Host requires email verification before login succeeds — do not
 		// auto-login; switch back to the login form with the chosen username.
@@ -326,10 +337,7 @@ async function createCharacter() {
 	busy.value = true
 	const id = ++attemptId
 	try {
-		await ymcl.skinCreateProfile(
-			ymclStore.activeDomainId,
-			characterName.value.trim(),
-		)
+		await ymcl.skinCreateProfile(ymclStore.activeDomainId, characterName.value.trim())
 		if (id !== attemptId) return
 		await linkYggProfile(id, characterName.value.trim())
 	} catch (err) {
@@ -454,9 +462,43 @@ defineExpose({ show })
 					{{
 						mode === 'register'
 							? formatMessage(messages.registerDescription)
-							: formatMessage(messages.description)
+							: hasPassword
+								? formatMessage(messages.description)
+								: formatMessage(messages.externalDescription)
 					}}
 				</p>
+
+				<div v-if="mode === 'login' && externalButtons.length" class="flex flex-col gap-2">
+					<ButtonStyled
+						v-for="button in externalButtons"
+						:key="button.key"
+						color="brand"
+						class="w-full"
+					>
+						<button :disabled="busy" @click="signInWithExternal(button.code, button.type)">
+							<img v-if="button.icon" :src="button.icon" alt="" class="h-4 w-4 object-contain" />
+							使用 {{ button.label }} 登录
+						</button>
+					</ButtonStyled>
+				</div>
+				<p
+					v-else-if="mode === 'login' && providersLoading"
+					class="m-0 flex items-center gap-2 text-sm text-secondary"
+				>
+					<SpinnerIcon class="animate-spin" />
+					{{ formatMessage(messages.externalLoading) }}
+				</p>
+				<div
+					v-else-if="mode === 'login' && providersFailed"
+					class="flex items-center gap-2 text-sm text-red"
+				>
+					{{ formatMessage(messages.externalLoadFailed) }}
+					<ButtonStyled type="standard">
+						<button :disabled="busy" @click="loadExternalProviders">
+							{{ formatMessage(commonMessages.retryButton) }}
+						</button>
+					</ButtonStyled>
+				</div>
 
 				<div v-if="registrationEnabled" class="flex gap-2">
 					<ButtonStyled :color="mode === 'login' ? 'brand' : 'standard'">
@@ -471,7 +513,7 @@ defineExpose({ show })
 					</ButtonStyled>
 				</div>
 
-				<label class="flex flex-col gap-2 font-semibold">
+				<label v-if="hasPassword" class="flex flex-col gap-2 font-semibold">
 					{{ formatMessage(messages.usernameLabel) }}
 					<StyledInput
 						v-model="username"
@@ -482,7 +524,7 @@ defineExpose({ show })
 						@keyup.enter="mode === 'register' ? submitRegister() : submit()"
 					/>
 				</label>
-				<label v-if="mode === 'register'" class="flex flex-col gap-2 font-semibold">
+				<label v-if="hasPassword && mode === 'register'" class="flex flex-col gap-2 font-semibold">
 					{{ formatMessage(messages.emailLabel) }}
 					<StyledInput
 						v-model="email"
@@ -493,7 +535,7 @@ defineExpose({ show })
 						@keyup.enter="submitRegister"
 					/>
 				</label>
-				<label class="flex flex-col gap-2 font-semibold">
+				<label v-if="hasPassword" class="flex flex-col gap-2 font-semibold">
 					{{ formatMessage(messages.passwordLabel) }}
 					<StyledInput
 						v-model="password"
@@ -505,12 +547,8 @@ defineExpose({ show })
 					/>
 				</label>
 				<div class="flex flex-wrap items-center gap-2">
-					<ButtonStyled color="brand">
-						<button
-							v-if="mode === 'login'"
-							:disabled="busy || !formValid"
-							@click="submit"
-						>
+					<ButtonStyled v-if="hasPassword" color="brand">
+						<button v-if="mode === 'login'" :disabled="busy || !formValid" @click="submit">
 							<SpinnerIcon v-if="busy" class="animate-spin" />
 							<LogInIcon v-else />
 							{{ formatMessage(messages.signIn) }}
@@ -532,36 +570,11 @@ defineExpose({ show })
 						</button>
 					</ButtonStyled>
 				</div>
-
-				<div v-if="mode === 'login' && externalButtons.length" class="flex flex-col gap-2">
-					<ButtonStyled
-						v-for="button in externalButtons"
-						:key="button.key"
-						type="standard"
-					>
-						<button
-							:disabled="busy"
-							@click="signInWithExternal(button.code, button.type)"
-						>
-							<img
-								v-if="button.icon"
-								:src="button.icon"
-								alt=""
-								class="h-4 w-4 object-contain"
-							/>
-							使用 {{ button.label }} 登录
-						</button>
-					</ButtonStyled>
-				</div>
 			</template>
 
 			<template v-else-if="step === 'profiles'">
 				<p class="m-0 text-secondary">{{ formatMessage(messages.profilePrompt) }}</p>
-				<ButtonStyled
-					v-for="profile in pendingProfiles"
-					:key="profile.id"
-					class="w-full"
-				>
+				<ButtonStyled v-for="profile in pendingProfiles" :key="profile.id" class="w-full">
 					<button :disabled="busy" @click="chooseProfile(profile.name)">
 						<SpinnerIcon v-if="busy" class="animate-spin" />
 						{{ profile.name }}
