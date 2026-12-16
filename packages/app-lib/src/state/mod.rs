@@ -501,6 +501,8 @@ impl State {
             .get_or_try_init(move || Self::initialize_state(app_identifier))
             .await?;
 
+        crate::api::ymcl::official::ensure_official_domain(state).await;
+
         instances::commands::content_refresh::recover_content_refreshes(
             &state.pool,
         )

@@ -142,7 +142,14 @@ fn summary_from_row(
         capabilities: row
             .capabilities_json
             .as_deref()
-            .and_then(|json| serde_json::from_str(json).ok()),
+            .and_then(|json| serde_json::from_str(json).ok())
+            .map(|mut capabilities| {
+                super::official::restrict_capabilities(
+                    &row.origin,
+                    &mut capabilities,
+                );
+                capabilities
+            }),
         kind: Some(row.kind.clone()),
         site: row.site_document(),
     }
@@ -252,16 +259,17 @@ pub async fn domain_capabilities(
     domain_id: &str,
 ) -> crate::Result<YmclCapabilities> {
     let state = State::get().await?;
-    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT capabilities_json, kind FROM ymcl_domains WHERE id = $1",
+    let row: Option<(Option<String>, Option<String>, String)> = sqlx::query_as(
+        "SELECT capabilities_json, kind, origin FROM ymcl_domains WHERE id = $1",
     )
     .bind(domain_id)
     .fetch_optional(&state.pool)
     .await?;
-    if let Some((Some(ref json), _)) = row {
-        if let Ok(capabilities) =
+    if let Some((Some(ref json), _, ref origin)) = row {
+        if let Ok(mut capabilities) =
             serde_json::from_str::<YmclCapabilities>(&json)
         {
+            super::official::restrict_capabilities(origin, &mut capabilities);
             return Ok(capabilities);
         }
     }
@@ -291,13 +299,14 @@ pub async fn refresh_capabilities(
     if kind.and_then(|r| r.0).as_deref() == Some(DOMAIN_KIND_INTEROP) {
         return Ok(YmclCapabilities::default());
     }
-    let capabilities =
+    let mut capabilities =
         fetch_capabilities(&origin, &state.api_semaphore, &state.pool).await?;
     sqlx::query("UPDATE ymcl_domains SET capabilities_json = $1 WHERE id = $2")
         .bind(&serde_json::to_string(&capabilities)?)
         .bind(domain_id)
         .execute(&state.pool)
         .await?;
+    super::official::restrict_capabilities(&origin, &mut capabilities);
     Ok(capabilities)
 }
 
@@ -315,7 +324,10 @@ pub async fn add_domain_in(
     semaphore: &crate::util::fetch::FetchSemaphore,
     origin_input: &str,
 ) -> crate::Result<YmclDomainsState> {
-    let origin = normalize_origin(origin_input)?;
+    let mut origin = normalize_origin(origin_input)?;
+    if super::official::is_legacy_official_origin(&origin) {
+        origin = super::official::OFFICIAL_DOMAIN_ORIGIN.to_string();
+    }
     let id = domain_id_for_origin(&origin);
 
     let existing = sqlx::query("SELECT id FROM ymcl_domains WHERE id = $1")

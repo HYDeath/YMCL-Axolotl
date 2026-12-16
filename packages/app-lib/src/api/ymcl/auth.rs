@@ -414,6 +414,7 @@ pub async fn password_login(
 ) -> crate::Result<YmclStoredSession> {
     let state = State::get().await?;
     let origin = super::registry::domain_origin(domain_id).await?;
+    super::official::ensure_password_allowed(&origin)?;
     let capabilities =
         fetch_capabilities(&origin, &state.api_semaphore, &state.pool)
             .await
@@ -484,6 +485,7 @@ pub async fn register(
 ) -> crate::Result<()> {
     let state = State::get().await?;
     let origin = super::registry::domain_origin(domain_id).await?;
+    super::official::ensure_password_allowed(&origin)?;
     let capabilities =
         fetch_capabilities(&origin, &state.api_semaphore, &state.pool)
             .await
