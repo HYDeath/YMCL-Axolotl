@@ -9,7 +9,7 @@ import {
 import { defineMessages, useVIntl } from '@modrinth/ui'
 import { convertFileSrc } from '@tauri-apps/api/core'
 import { useDocumentVisibility, usePreferredReducedMotion } from '@vueuse/core'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import DomainImg from '@/components/ymcl/DomainImg.vue'
 import { ymcl } from '@/helpers/ymcl'
@@ -91,6 +91,23 @@ const videoSource = useDomainHomeVideo(remoteVideoSource, async (url) =>
 	convertFileSrc(await ymcl.cacheHomeVideo(url)),
 )
 const showPlay = computed(() => paused.value || currentFailed.value)
+/**
+ * The video stays transparent over its poster until it is playing and has
+ * presented a decoded frame; WebKit otherwise paints a half-decoded first
+ * frame (garbled band, green lower half) while the 12 MB file streams in.
+ */
+const videoReady = ref(false)
+watch(videoSource, () => {
+	videoReady.value = false
+})
+function onVideoPlaying(event: Event) {
+	const element = event.target as HTMLVideoElement
+	const reveal = () => {
+		if (element === video.value) videoReady.value = true
+	}
+	if ('requestVideoFrameCallback' in element) element.requestVideoFrameCallback(reveal)
+	else reveal()
+}
 
 function togglePlayback() {
 	if (currentFailed.value) {
@@ -162,7 +179,9 @@ function onFocusOut(event: FocusEvent) {
 					muted
 					playsinline
 					preload="metadata"
-					class="domain-home-background is-current"
+					class="domain-home-background"
+					:class="{ 'is-current': videoReady }"
+					@playing="onVideoPlaying"
 					@ended="onVideoEnded"
 					@error="onVideoError"
 				/>
