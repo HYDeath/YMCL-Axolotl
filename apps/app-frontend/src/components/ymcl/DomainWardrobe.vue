@@ -13,11 +13,14 @@ import {
 } from '@modrinth/ui'
 import SkinPreviewRenderer from '@modrinth/ui/src/components/skin/SkinPreviewRenderer.vue'
 import { arrayBufferToBase64 } from '@modrinth/utils'
+import { open } from '@tauri-apps/plugin-dialog'
+import { readFile } from '@tauri-apps/plugin-fs'
 import { computedAsync } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer'
 import { generateSkinPreviews } from '@/helpers/rendering/skin-preview-renderer'
+import { checkTextureUpload, type TextureUploadProblem } from '@/helpers/skin-upload-validation'
 import {
 	determineModelType,
 	normalize_skin_texture,
@@ -41,7 +44,7 @@ const props = defineProps<{
 
 const { formatMessage } = useVIntl()
 const notifications = injectNotificationManager()
-const { addNotification, handleError } = notifications
+const { addNotification } = notifications
 
 const messages = defineMessages({
 	title: {
@@ -189,6 +192,35 @@ const messages = defineMessages({
 		id: 'app.skins.domain.upload.cape-file-hint',
 		defaultMessage: 'Choose a PNG cape file',
 	},
+	skinRequirements: {
+		id: 'app.skins.domain.upload.skin-requirements',
+		defaultMessage: '仅支持 PNG 格式的 Minecraft 皮肤（64×64 或 64×32 像素），文件不超过 200 KB。',
+	},
+	capeRequirements: {
+		id: 'app.skins.domain.upload.cape-requirements',
+		defaultMessage: '仅支持 PNG 格式的 Minecraft 披风（如 64×32 像素），文件不超过 200 KB。',
+	},
+	notPng: {
+		id: 'app.skins.domain.upload.not-png',
+		defaultMessage: '文件格式不对：只能上传 PNG 图片。',
+	},
+	tooLarge: {
+		id: 'app.skins.domain.upload.too-large',
+		defaultMessage: '文件太大（{size} KB）：皮肤文件不能超过 200 KB。',
+	},
+	notSkin: {
+		id: 'app.skins.domain.upload.not-skin',
+		defaultMessage:
+			'这张图片不是 Minecraft 皮肤：皮肤必须是 64×64 或 64×32 像素，这张是 {width}×{height}。',
+	},
+	notCape: {
+		id: 'app.skins.domain.upload.not-cape',
+		defaultMessage: '这张图片不是 Minecraft 披风：披风通常是 64×32 像素，这张是 {width}×{height}。',
+	},
+	fileReadFailed: {
+		id: 'app.skins.domain.upload.read-failed',
+		defaultMessage: '无法读取所选文件：{message}',
+	},
 	deleteTitle: {
 		id: 'app.skins.domain.delete.title',
 		defaultMessage: 'Delete this skin from the domain?',
@@ -235,7 +267,6 @@ const collectingId = ref<string | null>(null)
 
 const uploadModal = useTemplateRef<InstanceType<typeof NewModal>>('uploadModal')
 const deleteModal = useTemplateRef<InstanceType<typeof ConfirmModal>>('deleteModal')
-const uploadFileInput = useTemplateRef<HTMLInputElement>('uploadFileInput')
 
 const uploadName = ref('')
 const uploadModel = ref<'classic' | 'slim'>('classic')
@@ -243,6 +274,7 @@ const uploadKind = ref<'skin' | 'cape'>('skin')
 const uploadDataUrl = ref<string | null>(null)
 const uploadFilename = ref('skin.png')
 const uploading = ref(false)
+const uploadError = ref<string | null>(null)
 const skinToDelete = ref<YmclClosetSkin | null>(null)
 
 const activeProfile = computed(
@@ -303,7 +335,10 @@ async function toDataUrl(url: string): Promise<string> {
 /** Bakes proper 3D previews through the same shared WebGL pipeline the local
  * skin page uses (correct models, capes and shading — the hand-rolled 2D
  * composite it replaces rendered legacy textures wrong). */
-async function buildPreviews(wardrobe: Pick<YmclCloset, 'skins' | 'capes'>, library: YmclLibraryEntry[]) {
+async function buildPreviews(
+	wardrobe: Pick<YmclCloset, 'skins' | 'capes'>,
+	library: YmclLibraryEntry[],
+) {
 	const mapped: { key: string; skin: Skin }[] = []
 
 	const mapSkin = (id: string, entry: YmclClosetSkin | YmclLibraryEntry) => {
@@ -495,28 +530,52 @@ function openUploadModal(kind: 'skin' | 'cape' = 'skin') {
 	uploadDataUrl.value = null
 	uploadFilename.value = kind === 'cape' ? 'cape.png' : 'skin.png'
 	uploadModel.value = 'classic'
+	uploadError.value = null
 	uploadModal.value?.show()
 }
 
-function openUploadFileBrowser() {
-	uploadFileInput.value?.click()
+function uploadProblemMessage(problem: TextureUploadProblem): string {
+	if (problem.kind === 'not-png') return formatMessage(messages.notPng)
+	if (problem.kind === 'too-large')
+		return formatMessage(messages.tooLarge, { size: Math.ceil(problem.bytes / 1024) })
+	return formatMessage(uploadKind.value === 'cape' ? messages.notCape : messages.notSkin, {
+		width: problem.width,
+		height: problem.height,
+	})
 }
 
-async function onUploadFileInputChange(event: Event) {
-	const file = (event.target as HTMLInputElement).files?.[0]
-	if (file) {
-		await prepareUploadFile(file)
-	}
-	if (uploadFileInput.value) {
-		uploadFileInput.value.value = ''
-	}
-}
-
-async function prepareUploadFile(file: File) {
+/** Picks the file with the native dialog; the webview's file input does not open in the desktop app. */
+async function openUploadFileBrowser() {
+	let bytes: Uint8Array
+	let path: string
 	try {
-		const buffer = await file.arrayBuffer()
-		const original = `data:image/png;base64,${arrayBufferToBase64(buffer)}`
-		uploadFilename.value = file.name || (uploadKind.value === 'cape' ? 'cape.png' : 'skin.png')
+		const picked = await open({
+			multiple: false,
+			filters: [{ name: 'PNG', extensions: ['png'] }],
+		})
+		if (!picked) return
+		path = picked
+		bytes = await readFile(path)
+	} catch (error) {
+		uploadError.value = formatMessage(messages.fileReadFailed, {
+			message: ymclErrorMessage(error),
+		})
+		return
+	}
+	await prepareUpload(bytes, path.split(/[\\/]/).pop() || '')
+}
+
+async function prepareUpload(bytes: Uint8Array, filename: string) {
+	uploadDataUrl.value = null
+	const problem = checkTextureUpload(bytes, uploadKind.value)
+	if (problem) {
+		uploadError.value = uploadProblemMessage(problem)
+		return
+	}
+	uploadError.value = null
+	try {
+		const original = `data:image/png;base64,${arrayBufferToBase64(bytes)}`
+		uploadFilename.value = filename || (uploadKind.value === 'cape' ? 'cape.png' : 'skin.png')
 		if (uploadKind.value === 'cape') {
 			// 披风纹理不做皮肤归一化，直接使用原图。
 			uploadDataUrl.value = original
@@ -527,7 +586,9 @@ async function prepareUploadFile(file: File) {
 		uploadDataUrl.value = normalizedUrl
 		uploadModel.value = (await determineModelType(normalizedUrl)) === 'SLIM' ? 'slim' : 'classic'
 	} catch (error) {
-		handleError(error as Error)
+		uploadError.value = formatMessage(messages.fileReadFailed, {
+			message: ymclErrorMessage(error),
+		})
 	}
 }
 
@@ -883,9 +944,7 @@ const tabLinks = computed(() => [
 						<span v-if="!uploadDataUrl" class="text-secondary">
 							{{
 								formatMessage(
-									uploadKind === 'cape'
-										? messages.fileCapeHint
-										: messages.fileInputHint,
+									uploadKind === 'cape' ? messages.fileCapeHint : messages.fileInputHint,
 								)
 							}}
 						</span>
@@ -896,6 +955,14 @@ const tabLinks = computed(() => [
 							class="max-h-40 object-contain"
 						/>
 					</div>
+					<p class="m-0 text-sm text-secondary">
+						{{
+							formatMessage(
+								uploadKind === 'cape' ? messages.capeRequirements : messages.skinRequirements,
+							)
+						}}
+					</p>
+					<p v-if="uploadError" role="alert" class="m-0 text-sm text-red">{{ uploadError }}</p>
 					<div>
 						<label class="mb-1 block text-sm font-semibold text-primary">
 							{{ formatMessage(messages.nameLabel) }}
@@ -932,13 +999,6 @@ const tabLinks = computed(() => [
 					</ButtonStyled>
 				</div>
 			</NewModal>
-			<input
-				ref="uploadFileInput"
-				type="file"
-				accept="image/png"
-				class="hidden"
-				@change="onUploadFileInputChange"
-			/>
 			<ConfirmModal
 				ref="deleteModal"
 				:title="formatMessage(messages.deleteTitle)"
