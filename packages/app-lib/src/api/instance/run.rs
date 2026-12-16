@@ -393,6 +393,14 @@ async fn run_credentials(
         offline_mode,
     )
     .await?;
+    // 本启动器拉起的客户端在线期间向域登记游戏会话，供免密进服使用。
+    if !offline_mode {
+        crate::api::ymcl::game_sessions::track_launch(
+            process.uuid,
+            instance_id,
+            credentials,
+        );
+    }
     // 域启动统计（YAP 扩展）：启动成功后 best-effort 后台上报，失败只记日志，
     // 绝不影响启动结果。
     tokio::spawn(crate::api::ymcl::stats::report_launch(
