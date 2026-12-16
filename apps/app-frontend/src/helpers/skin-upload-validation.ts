@@ -41,3 +41,13 @@ export function checkTextureUpload(
 		kind === 'skin' ? isSkinSize(size.width, size.height) : isCapeSize(size.width, size.height)
 	return fits ? null : { kind: 'wrong-size', ...size }
 }
+
+/** Base64 for PNG bytes, encoded in chunks so large files don't overflow the argument limit. */
+export function bytesToBase64(bytes: Uint8Array | ArrayLike<number>): string {
+	const view = bytes instanceof Uint8Array ? bytes : Uint8Array.from(bytes)
+	let binary = ''
+	for (let offset = 0; offset < view.length; offset += 0x8000) {
+		binary += String.fromCharCode(...view.subarray(offset, offset + 0x8000))
+	}
+	return btoa(binary)
+}

@@ -12,17 +12,20 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import SkinPreviewRenderer from '@modrinth/ui/src/components/skin/SkinPreviewRenderer.vue'
-import { arrayBufferToBase64 } from '@modrinth/utils'
 import { open } from '@tauri-apps/plugin-dialog'
-import { readFile } from '@tauri-apps/plugin-fs'
 import { computedAsync } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 
 import { skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer'
 import { generateSkinPreviews } from '@/helpers/rendering/skin-preview-renderer'
-import { checkTextureUpload, type TextureUploadProblem } from '@/helpers/skin-upload-validation'
+import {
+	bytesToBase64,
+	checkTextureUpload,
+	type TextureUploadProblem,
+} from '@/helpers/skin-upload-validation'
 import {
 	determineModelType,
+	get_dragged_skin_data,
 	normalize_skin_texture,
 	type Skin,
 	type SkinModel,
@@ -221,6 +224,18 @@ const messages = defineMessages({
 		id: 'app.skins.domain.upload.read-failed',
 		defaultMessage: '无法读取所选文件：{message}',
 	},
+	pickFailed: {
+		id: 'app.skins.domain.upload.pick-failed',
+		defaultMessage: '无法打开文件选择窗口：{message}',
+	},
+	noProfile: {
+		id: 'app.skins.domain.upload.no-profile',
+		defaultMessage: '请先选择一个角色，再上传皮肤或披风。',
+	},
+	noFile: {
+		id: 'app.skins.domain.upload.no-file',
+		defaultMessage: '请先点击上方区域选择一张 PNG 图片。',
+	},
 	deleteTitle: {
 		id: 'app.skins.domain.delete.title',
 		defaultMessage: 'Delete this skin from the domain?',
@@ -329,7 +344,7 @@ const previewVariant = computed(() => {
 
 async function toDataUrl(url: string): Promise<string> {
 	const bytes = await normalize_skin_texture(url)
-	return `data:image/png;base64,${arrayBufferToBase64(bytes)}`
+	return `data:image/png;base64,${bytesToBase64(bytes)}`
 }
 
 /** Bakes proper 3D previews through the same shared WebGL pipeline the local
@@ -544,22 +559,43 @@ function uploadProblemMessage(problem: TextureUploadProblem): string {
 	})
 }
 
-/** Picks the file with the native dialog; the webview's file input does not open in the desktop app. */
+/** Shows an upload problem in the dialog and as a notification, so it is never silent. */
+function reportUploadError(message: string, error?: unknown) {
+	if (error !== undefined) console.error('[skin upload]', error)
+	uploadError.value = message
+	addNotification({ type: 'error', title: formatMessage(messages.title), text: message })
+}
+
+/**
+ * Picks the file with the native dialog and reads it through the launcher's
+ * skin reader; the webview file input does not open in the desktop app and
+ * the webview fs scope does not cover arbitrary user folders.
+ */
 async function openUploadFileBrowser() {
-	let bytes: Uint8Array
-	let path: string
+	let path: string | null
 	try {
-		const picked = await open({
+		const picked: unknown = await open({
 			multiple: false,
-			filters: [{ name: 'PNG', extensions: ['png'] }],
+			filters: [{ name: 'PNG', extensions: ['png', 'PNG'] }],
 		})
-		if (!picked) return
-		path = picked
-		bytes = await readFile(path)
+		path =
+			typeof picked === 'string' ? picked : ((picked as { path?: string } | null)?.path ?? null)
 	} catch (error) {
-		uploadError.value = formatMessage(messages.fileReadFailed, {
-			message: ymclErrorMessage(error),
-		})
+		reportUploadError(
+			formatMessage(messages.pickFailed, { message: ymclErrorMessage(error) }),
+			error,
+		)
+		return
+	}
+	if (!path) return
+	let bytes: Uint8Array
+	try {
+		bytes = await get_dragged_skin_data(path)
+	} catch (error) {
+		reportUploadError(
+			formatMessage(messages.fileReadFailed, { message: ymclErrorMessage(error) }),
+			error,
+		)
 		return
 	}
 	await prepareUpload(bytes, path.split(/[\\/]/).pop() || '')
@@ -569,12 +605,12 @@ async function prepareUpload(bytes: Uint8Array, filename: string) {
 	uploadDataUrl.value = null
 	const problem = checkTextureUpload(bytes, uploadKind.value)
 	if (problem) {
-		uploadError.value = uploadProblemMessage(problem)
+		reportUploadError(uploadProblemMessage(problem))
 		return
 	}
 	uploadError.value = null
 	try {
-		const original = `data:image/png;base64,${arrayBufferToBase64(bytes)}`
+		const original = `data:image/png;base64,${bytesToBase64(bytes)}`
 		uploadFilename.value = filename || (uploadKind.value === 'cape' ? 'cape.png' : 'skin.png')
 		if (uploadKind.value === 'cape') {
 			// 披风纹理不做皮肤归一化，直接使用原图。
@@ -582,19 +618,29 @@ async function prepareUpload(bytes: Uint8Array, filename: string) {
 			return
 		}
 		const normalized = await normalize_skin_texture(original)
-		const normalizedUrl = `data:image/png;base64,${arrayBufferToBase64(normalized)}`
+		const normalizedUrl = `data:image/png;base64,${bytesToBase64(normalized)}`
 		uploadDataUrl.value = normalizedUrl
 		uploadModel.value = (await determineModelType(normalizedUrl)) === 'SLIM' ? 'slim' : 'classic'
 	} catch (error) {
-		uploadError.value = formatMessage(messages.fileReadFailed, {
-			message: ymclErrorMessage(error),
-		})
+		reportUploadError(
+			formatMessage(messages.fileReadFailed, { message: ymclErrorMessage(error) }),
+			error,
+		)
 	}
 }
 
 async function confirmUpload() {
-	if (!uploadDataUrl.value || !activeProfileId.value || uploading.value) return
+	if (uploading.value) return
+	if (!activeProfileId.value) {
+		reportUploadError(formatMessage(messages.noProfile))
+		return
+	}
+	if (!uploadDataUrl.value) {
+		reportUploadError(formatMessage(messages.noFile))
+		return
+	}
 	uploading.value = true
+	uploadError.value = null
 	try {
 		if (uploadKind.value === 'cape') {
 			await ymcl.capeUpload(
@@ -619,14 +665,13 @@ async function confirmUpload() {
 		uploadModal.value?.hide()
 		await load()
 	} catch (error) {
-		addNotification({
-			type: 'error',
-			title: formatMessage(messages.title),
-			text: formatMessage(
+		reportUploadError(
+			formatMessage(
 				uploadKind.value === 'cape' ? messages.uploadCapeFailed : messages.uploadFailed,
 				{ message: ymclErrorMessage(error) },
 			),
-		})
+			error,
+		)
 	} finally {
 		uploading.value = false
 	}
@@ -991,7 +1036,7 @@ const tabLinks = computed(() => [
 						</div>
 					</div>
 					<ButtonStyled color="brand" class="mt-2">
-						<button :disabled="!uploadDataUrl || uploading" @click="confirmUpload">
+						<button :disabled="uploading" @click="confirmUpload">
 							<SpinnerIcon v-if="uploading" class="animate-spin" />
 							<PlusIcon v-else />
 							{{ formatMessage(messages.uploadProceed) }}

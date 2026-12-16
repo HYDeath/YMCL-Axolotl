@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import {
+	bytesToBase64,
 	checkTextureUpload,
 	MAX_TEXTURE_UPLOAD_BYTES,
 	readPngSize,
@@ -55,4 +56,10 @@ test('accepts cape layouts', () => {
 		width: 64,
 		height: 64,
 	})
+})
+
+test('bytesToBase64 encodes large files without overflowing the argument limit', () => {
+	const bytes = new Uint8Array(200 * 1024).map((_, index) => index % 251)
+	assert.equal(bytesToBase64(bytes), Buffer.from(bytes).toString('base64'))
+	assert.equal(bytesToBase64([137, 80, 78, 71]), Buffer.from([137, 80, 78, 71]).toString('base64'))
 })
