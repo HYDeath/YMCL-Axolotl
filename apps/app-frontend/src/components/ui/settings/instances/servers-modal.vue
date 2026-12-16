@@ -14,7 +14,6 @@ import {
 import {
 	Avatar,
 	Button,
-	type ButtonMenuOption,
 	commonMessages,
 	defineMessages,
 	FilterPills,
@@ -261,7 +260,7 @@ function refreshAllSyncedServers() {
 	if (!refreshingAllSyncedServers.value) refreshMutation.mutate()
 }
 
-function syncedServerMenuOptions(server: SyncedServer): ButtonMenuOption[] {
+function syncedServerMenuOptions(server: SyncedServer): InstanceType<typeof TeleportOverflowMenu>['$props']['options'] {
 	return [
 		{
 			id: 'refresh',
@@ -281,12 +280,12 @@ function syncedServerMenuOptions(server: SyncedServer): ButtonMenuOption[] {
 			icon: EditIcon,
 			action: () => openSyncedServerEditor(server),
 		},
-		{ type: 'divider' },
+		{ divider: true },
 		{
 			id: 'remove',
 			label: formatMessage(commonMessages.removeButton),
 			icon: TrashIcon,
-			tone: 'red',
+			color: 'red',
 			disabled: removeMutation.isPending.value,
 			action: () => removeMutation.mutate(server.id),
 		},
@@ -315,7 +314,7 @@ defineExpose({ show })
 					autocomplete="off"
 					:spellcheck="false"
 					:placeholder="formatMessage(messages.searchServers, { count: syncedServers.length })"
-					size="medium"
+					size="standard"
 					:aria-label="formatMessage(messages.searchServers, { count: syncedServers.length })"
 					:clear-label="formatMessage(commonMessages.clearButton)"
 					clearable

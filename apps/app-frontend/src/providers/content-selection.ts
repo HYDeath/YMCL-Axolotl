@@ -557,7 +557,7 @@ export function createContentSelection({
 				.filter((selected) => selected.key !== item.key && selected.provider === 'modrinth')
 				.map((selected) => selected.projectId),
 		)
-		const dependencies = plan.dependencies.map((dependency) => {
+		const dependencies: ContentInstallPreviewDependency[] = plan.dependencies.map((dependency) => {
 			const included = selectedProjectIds.has(dependency.project_id)
 			const project = projectsById.get(dependency.project_id)
 			return {

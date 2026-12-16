@@ -73,8 +73,8 @@ function normalizeAccent(value: string | undefined): AccentColorSetting | null {
 	if ((ACCENT_COLOR_OPTIONS as readonly string[]).includes(value)) {
 		return value as AccentColorSetting
 	}
-	if (/^#[0-9a-fA-F]{6}$/.test(value)) return `custom:${value.toLowerCase()}`
-	return parseCustomAccentColor(value)
+	const hex = parseCustomAccentColor(value.startsWith('#') ? `custom:${value}` : value)
+	return hex ? `custom:#${hex.slice(1)}` : null
 }
 
 /** Tolerates bare booleans where the protocol expects a `{ value }` node. */

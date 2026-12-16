@@ -47,7 +47,7 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import { useQueryClient } from '@tanstack/vue-query'
-import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, type Ref, shallowRef, watch } from 'vue'
 import type { LocationQuery } from 'vue-router'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 
@@ -296,13 +296,13 @@ if (!isWorldMapBrowse.value) {
 	;[categories, loaders, availableGameVersions] = await Promise.all([
 		get_categories()
 			.catch(handleError)
-			.then(ref<Labrinth.Tags.v2.Category[]>),
+			.then((results) => ref<Labrinth.Tags.v2.Category[]>(results ?? [])),
 		get_loaders()
 			.catch(handleError)
-			.then(ref<Labrinth.Tags.v2.Loader[]>),
+			.then((results) => ref<Labrinth.Tags.v2.Loader[]>(results ?? [])),
 		get_game_versions()
 			.catch(handleError)
-			.then(ref<Labrinth.Tags.v2.GameVersion[]>),
+			.then((results) => ref<Labrinth.Tags.v2.GameVersion[]>(results ?? [])),
 	])
 }
 
@@ -1107,7 +1107,7 @@ async function cancelTargetInstanceSwitch() {
 
 async function toggleContentSelection(
 	project: (Labrinth.Search.v2.ResultSearchProject & Labrinth.Search.v3.ResultSearchProject) & {
-		provider: BrowseContentProvider
+		provider: 'modrinth' | 'curseforge'
 		provider_project_id?: string
 		latest_version?: string | null
 	},
@@ -1257,7 +1257,8 @@ function getCardActions(
 		projectResult.provider === 'curseforge'
 			? (projectResult.provider_project_id ?? projectResult.project_id.replace(/^curseforge:/, ''))
 			: projectResult.project_id
-	const selectionKey = makeContentSelectionKey(projectResult.provider, providerProjectId)
+	const selectedProvider = projectResult.provider
+	const selectionKey = makeContentSelectionKey(selectedProvider, providerProjectId)
 	const isInstalling =
 		installingProjectIds.value.has(projectInstallingKey(projectResult.project_id)) ||
 		contentSelection.isInstalling(selectionKey)
@@ -1271,7 +1272,7 @@ function getCardActions(
 				projectResult.slug,
 			))
 	const favoriteAction = isFavoriteContentType(currentProjectType)
-		? createFavoriteCardAction(projectResult, providerProjectId, currentProjectType)
+		? createFavoriteCardAction({ ...projectResult, provider: projectResult.provider }, providerProjectId, currentProjectType)
 		: null
 
 
@@ -1310,7 +1311,7 @@ function getCardActions(
 				type: 'outlined',
 				onClick: async () => {
 					try {
-						await toggleContentSelection(projectResult, currentProjectType)
+						await toggleContentSelection({ ...projectResult, provider: selectedProvider }, currentProjectType)
 					} catch (error) {
 						handleError(error)
 					}
@@ -1391,7 +1392,7 @@ function getCardActions(
 
 function createFavoriteCardAction(
 	project: Labrinth.Search.v2.ResultSearchProject & {
-		provider: BrowseContentProvider
+		provider: 'modrinth' | 'curseforge'
 	},
 	providerProjectId: string,
 	contentType: FavoriteContentType,
@@ -1569,6 +1570,11 @@ function mapCurseForgeHit(hit: UnifiedSearchHit) {
 		project_id: `curseforge:${hit.project_id}`,
 		provider_project_id: hit.project_id,
 		provider: 'curseforge' as const,
+		installed: false,
+		all_project_types: [hit.project_type],
+		author_id: null,
+		organization: null,
+		organization_id: null,
 		project_type: hit.project_type,
 		slug: hit.slug,
 		author: hit.author,
@@ -1624,6 +1630,10 @@ function mapMcArchiveHit(project: McArchiveMod): McArchiveSearchHit {
 		project_types: ['mod'],
 		slug: project.slug,
 		author: '',
+		author_id: null,
+		organization: null,
+		organization_id: null,
+		all_project_types: ['mod'],
 		title: project.name,
 		description: project.summary ?? project.description ?? '',
 		categories: [],
@@ -1652,6 +1662,10 @@ function mapPlanetMinecraftHit(project: PlanetMinecraftProject) {
 		project_type: 'mod',
 		slug: project.id,
 		author: '',
+		author_id: null,
+		organization: null,
+		organization_id: null,
+		all_project_types: ['mod'],
 		title: project.title,
 		description: project.summary ?? '',
 		categories: [],
@@ -1785,6 +1799,10 @@ function mapDirectModrinthProject(project: DirectModrinthProject): ChineseSearch
 		project_type: project.project_types?.[0] ?? projectType.value,
 		slug: project.slug,
 		author: '',
+		author_id: null,
+		organization: null,
+		organization_id: null,
+		all_project_types: ['mod'],
 		title: project.name,
 		description: project.summary,
 		categories: [...(project.categories ?? []), ...(project.additional_categories ?? [])],
@@ -2260,7 +2278,7 @@ async function search(requestParams: string, signal: AbortSignal) {
 				provider: 'modrinth' as const,
 			} as unknown as Labrinth.Search.v2.ResultSearchProject & {
 				installed?: boolean
-				provider: 'modrinth' | 'curseforge' | 'mcarchive' | 'planet_minecraft'
+				provider: 'modrinth'
 			}
 
 			if (activeInstance.value) {
@@ -2532,19 +2550,16 @@ async function autoTranslateNewSearchResults(version: number, useServer: boolean
 		const hits = useServer ? originalServerHits.value : originalProjectHits.value
 		if (!hits?.length) return
 
-		const translated = await translateSearchDescriptions(
-			hits,
-			i18n.global.locale.value,
-			false,
-			useServer,
-		)
+		const translated = useServer
+			? await translateSearchDescriptions(originalServerHits.value, i18n.global.locale.value, false, true)
+			: await translateSearchDescriptions(originalProjectHits.value, i18n.global.locale.value, false, false)
 
 		if (isStale(version)) return
 
 		if (translated !== hits) {
 			isUpdatingProjectHitsFromTranslation = true
-			if (useServer) searchState.serverHits.value = translated
-			else searchState.projectHits.value = translated
+			if (useServer) searchState.serverHits.value = translated as typeof originalServerHits.value
+			else searchState.projectHits.value = translated as typeof originalProjectHits.value
 			translationActive.value = true
 			isUpdatingProjectHitsFromTranslation = false
 		}
@@ -2562,18 +2577,15 @@ async function translateCurrentHits() {
 		const hits = useServer ? serverHits : projectHits
 		if (!hits || hits.length === 0) return
 
-		const translated = await translateSearchDescriptions(
-			hits,
-			i18n.global.locale.value,
-			true,
-			useServer,
-		)
+		const translated = useServer
+			? await translateSearchDescriptions(originalServerHits.value, i18n.global.locale.value, true, true)
+			: await translateSearchDescriptions(originalProjectHits.value, i18n.global.locale.value, true, false)
 		if (isStale(version)) return // superseded
 
 		if (translated !== hits) {
 			isUpdatingProjectHitsFromTranslation = true
-			if (useServer) searchState.serverHits.value = translated
-			else searchState.projectHits.value = translated
+			if (useServer) searchState.serverHits.value = translated as typeof originalServerHits.value
+			else searchState.projectHits.value = translated as typeof originalProjectHits.value
 			translationActive.value = true
 		}
 		isUpdatingProjectHitsFromTranslation = false
@@ -2786,7 +2798,7 @@ provideBrowseManager({
 	advancedFiltersCollapsed,
 	getProjectLink: (
 		result: Labrinth.Search.v2.ResultSearchProject & {
-			provider: 'modrinth' | 'curseforge' | 'mcarchive' | 'planet_minecraft'
+			provider?: BrowseContentProvider
 			provider_project_id?: string
 		},
 	) => ({
@@ -2905,7 +2917,7 @@ provideBrowseManager({
 							<ButtonStyled
 								v-for="option in sourceOptions"
 								:key="option.id"
-								:type="contentSource === option.id ? 'filled' : 'transparent'"
+								:type="contentSource === option.id ? 'highlight' : 'transparent'"
 							>
 								<button
 									class="flex w-full items-center gap-2 !justify-start text-left"

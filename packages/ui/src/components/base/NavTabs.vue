@@ -359,7 +359,7 @@ const navigationGroupSnapshot = restoredNavigationGroupKey
 	: undefined
 const restoredSliderSnapshot =
 	!!navigationGroupSnapshot && Date.now() - navigationGroupSnapshot.savedAt <= sliderSnapshotMaxAge
-if (restoredSliderSnapshot) {
+if (restoredNavigationGroupKey && restoredSliderSnapshot) {
 	sliderLeft.value = navigationGroupSnapshot.left
 	sliderTop.value = navigationGroupSnapshot.top
 	sliderRight.value = navigationGroupSnapshot.right

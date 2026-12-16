@@ -90,6 +90,12 @@ const messages = defineMessages({
 })
 
 const phaseMessages = defineMessages({
+	creating_backup: { id: 'app.install.phase.creating_backup', defaultMessage: 'Creating backup' },
+	staging_content: { id: 'app.install.phase.staging_content', defaultMessage: 'Preparing content' },
+	applying_content: { id: 'app.install.phase.applying_content', defaultMessage: 'Installing content' },
+	updating_loader: { id: 'app.install.phase.updating_loader', defaultMessage: 'Updating loader' },
+	verifying: { id: 'app.install.phase.verifying', defaultMessage: 'Verifying files' },
+	completed: { id: 'app.install.phase.completed', defaultMessage: 'Completed' },
 	preparing_instance: {
 		id: 'app.install.phase.preparing_instance',
 		defaultMessage: 'Queued to install',

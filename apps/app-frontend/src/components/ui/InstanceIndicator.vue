@@ -6,6 +6,7 @@ import { computed } from 'vue'
 import InstanceIcon from '@/components/ui/InstanceIcon.vue'
 
 type Instance = {
+	id: string
 	game_version: string
 	loader: string
 	path: string

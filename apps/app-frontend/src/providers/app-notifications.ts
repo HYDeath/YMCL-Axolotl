@@ -37,7 +37,9 @@ export class AppNotificationManager extends AbstractWebNotificationManager {
 	protected removeNotificationFromStorage(id: string | number): void {
 		const index = this.state.value.findIndex((n) => n.id === id)
 		if (index > -1) {
-			this.state.value.splice(index, 1)
+			const [notification] = this.state.value.splice(index, 1)
+			this.dismissed.keys = [...new Set([...this.dismissed.keys, this.key(notification)])]
+			this.saveDismissed()
 		}
 	}
 
@@ -91,12 +93,4 @@ export class AppNotificationManager extends AbstractWebNotificationManager {
 		)
 	}
 
-	public override removeNotification(id: string | number): WebNotification | undefined {
-		const notification = super.removeNotification(id)
-		if (notification) {
-			this.dismissed.keys = [...new Set([...this.dismissed.keys, this.key(notification)])]
-			this.saveDismissed()
-		}
-		return notification
-	}
 }

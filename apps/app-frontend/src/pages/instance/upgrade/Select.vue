@@ -32,7 +32,8 @@
 				</div>
 				<DropdownSelect
 					v-else-if="targetVersions.length"
-					v-model="selectedGameVersion"
+					:model-value="selectedGameVersion ?? undefined"
+					@update:model-value="selectedGameVersion = $event ? String($event) : null"
 					class="max-w-full"
 					:name="formatMessage(messages.targetVersionInput)"
 					:options="targetVersions"
@@ -369,7 +370,7 @@ function registerControls() {
 			reusesPlan.value ? messages.reviewCompatibility : messages.checkCompatibility,
 		),
 		onNext: startPlanning,
-		onBack: () => router.push(`/instance/${encodeURIComponent(flow.instanceId.value)}`),
+		onBack: () => void router.push(`/instance/${encodeURIComponent(flow.instanceId.value)}`),
 	})
 }
 onMounted(registerControls)

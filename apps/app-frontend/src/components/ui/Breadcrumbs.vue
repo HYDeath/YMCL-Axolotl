@@ -208,7 +208,7 @@ const staticIcons: Record<string, Component> = {
 }
 
 const breadcrumbs = computed<Breadcrumb[]>(() => {
-	const additionalContext =
+	const additionalContext: Breadcrumb | null =
 		route.meta.useContext === true
 			? breadcrumbData.context
 			: route.meta.useRootContext === true
@@ -221,7 +221,7 @@ const breadcrumbs = computed<Breadcrumb[]>(() => {
 	) {
 		return crumbs
 	}
-	return additionalContext ? [additionalContext as Breadcrumb, ...crumbs] : crumbs
+	return additionalContext ? [additionalContext, ...crumbs] : crumbs
 })
 
 function resolveLabel(name: string): string {

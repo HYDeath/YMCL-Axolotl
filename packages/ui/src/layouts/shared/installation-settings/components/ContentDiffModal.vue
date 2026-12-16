@@ -87,7 +87,7 @@
 					<ButtonStyled color="brand">
 						<button @click="handleConfirm">
 							<component :is="confirmIcon" v-if="confirmIcon" />
-							{{ confirmLabel || formatMessage(commonMessages.confirmButton) }}
+							{{ confirmLabel || formatMessage(commonMessages.acceptButton) }}
 						</button>
 					</ButtonStyled>
 				</div>

@@ -994,7 +994,7 @@ async function confirmBulkUpdate() {
 				'update',
 				totalCount,
 				async () => {
-					await ctx.bulkUpdateAll(setBulkStatus)
+					await ctx.bulkUpdateAll?.(setBulkStatus)
 				},
 				() => {
 					clearSelection()
@@ -1008,7 +1008,7 @@ async function confirmBulkUpdate() {
 				'update',
 				items.length,
 				async () => {
-					await ctx.bulkUpdateItems(items)
+					await ctx.bulkUpdateItems?.(items)
 				},
 				() => {
 					clearSelection()
@@ -1290,7 +1290,7 @@ const confirmUnlinkModal = ref<InstanceType<typeof ConfirmUnlinkModal>>()
 			:backup-tip="pendingDeletionItems.map((i) => i.project?.title ?? i.file_name).join(', ')"
 			:action-disabled="ctx.isBusy.value"
 			:action-disabled-tooltip="ctx.busyMessage?.value ?? undefined"
-			:symlink-target="ctx.symlinkTarget?.value"
+			:symlink-target="ctx.symlinkTarget?.value ?? undefined"
 			@delete="confirmDelete"
 		/>
 		<ContentDependencyWarningModal
@@ -1302,7 +1302,7 @@ const confirmUnlinkModal = ref<InstanceType<typeof ConfirmUnlinkModal>>()
 			:backup-tip="pendingDeletionItems.map((i) => i.project?.title ?? i.file_name).join(', ')"
 			:action-disabled="ctx.isBusy.value"
 			:action-disabled-tooltip="ctx.busyMessage?.value ?? undefined"
-			:symlink-target="ctx.symlinkTarget?.value"
+			:symlink-target="ctx.symlinkTarget?.value ?? undefined"
 			@delete="confirmDependencyWarningDelete"
 		/>
 		<ConfirmBulkUpdateModal
@@ -1315,7 +1315,7 @@ const confirmUnlinkModal = ref<InstanceType<typeof ConfirmUnlinkModal>>()
 			:server="ctx.deletionContext === 'server'"
 			:action-disabled="ctx.isBusy.value"
 			:action-disabled-tooltip="ctx.busyMessage?.value ?? undefined"
-			:symlink-target="ctx.symlinkTarget?.value"
+			:symlink-target="ctx.symlinkTarget?.value ?? undefined"
 			@update="confirmBulkUpdate"
 		/>
 		<ConfirmUnlinkModal

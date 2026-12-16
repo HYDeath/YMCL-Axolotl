@@ -140,7 +140,7 @@ const categoryTabs = computed(() => {
 		const id = item.category || ''
 		if (!seen.has(id)) seen.set(id, item)
 	}
-	const known = YMCL_CONTENT_CATEGORIES.map((entry) => entry.id).filter((id) => seen.has(id))
+	const known: string[] = YMCL_CONTENT_CATEGORIES.map((entry) => entry.id).filter((id) => seen.has(id))
 	const custom = [...seen.keys()].filter((id) => id && !known.includes(id)).sort()
 	const order = [...known, ...custom]
 	if (seen.has('')) order.push('')

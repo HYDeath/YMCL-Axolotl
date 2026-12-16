@@ -14,7 +14,7 @@ import { edit } from '@/helpers/instance'
 import { get } from '@/helpers/settings.ts'
 import { injectInstanceSettings } from '@/providers/instance-settings'
 
-import type { AppSettings } from '../../../helpers/types'
+import type { AppSettings } from '../../../helpers/settings'
 
 const { handleError } = injectNotificationManager()
 const { formatMessage } = useVIntl()
@@ -133,7 +133,7 @@ const messages = defineMessages({
 				:disabled="!overrideWindowSettings"
 				@update:model-value="
 					(e) => {
-						fullscreenSetting = e
+						fullscreenSetting = !!e
 					}
 				"
 			/>
@@ -159,7 +159,7 @@ const messages = defineMessages({
 					overrideWindowSettings ? maximizeWindowSetting : globalSettings.maximize_window
 				"
 				:disabled="!overrideWindowSettings || fullscreenSetting || !supportsMaximizeWindow"
-				@update:model-value="(value) => (maximizeWindowSetting = value)"
+				@update:model-value="(value) => (maximizeWindowSetting = !!value)"
 			/>
 		</div>
 

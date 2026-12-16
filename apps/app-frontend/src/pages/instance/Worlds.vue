@@ -15,7 +15,7 @@
 	<ConfirmRemoveWorldModal
 		ref="removeWorldModal"
 		:world="worldToRemove"
-		:symlink-target="instance.symlink_target"
+		:symlink-target="instance.symlink_target ?? undefined"
 		@confirm="proceedRemoveWorld"
 	/>
 	<ReadyTransition :pending="worldsReadyPending">
@@ -408,7 +408,7 @@ function isManagedServerWorld(world: World): world is ServerWorld {
 async function refreshManagedServerMetadata() {
 	await ensureManagedServerWorldExists(
 		instance.value.id,
-		managedServerName.value,
+		managedServerName.value ?? instance.value.name,
 		managedServerAddress.value,
 	)
 

@@ -70,7 +70,7 @@ const emit = defineEmits<{
 					<ButtonStyled
 						v-for="option in props.sortOptions"
 						:key="option.id"
-						:type="props.sortMode === option.id ? 'filled' : 'transparent'"
+						:type="props.sortMode === option.id ? 'highlight' : 'transparent'"
 					>
 						<button
 							class="flex w-full items-center gap-2 !justify-start text-left"

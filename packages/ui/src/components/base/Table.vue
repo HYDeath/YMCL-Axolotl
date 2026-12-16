@@ -288,10 +288,10 @@ const {
 	visibleRange,
 	visibleTop: topSpacerHeight,
 	visibleItems,
-} = useVirtualScroll(toRef(props, 'data'), {
+} = useVirtualScroll<T>(computed(() => props.data), {
 	itemHeight: props.virtualRowHeight,
 	bufferSize: props.virtualBufferSize,
-	enabled: toRef(props, 'virtualized'),
+	enabled: computed(() => Boolean(props.virtualized)),
 })
 
 const renderedRows = computed(() => (props.virtualized ? visibleItems.value : props.data))

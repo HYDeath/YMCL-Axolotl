@@ -24,14 +24,16 @@ export interface LoadingBar {
 	bar_type?: LoadingBarType
 }
 
-export type OpeningCommandEvent =
-	'RunMRPack' | 'InstallServer' | 'InstallVersion' | 'InstallMod' | 'InstallModpack' | string
+export type OpeningCommand =
+	| { event: 'InstallServer' | 'InstallVersion' | 'InstallMod' | 'InstallModpack'; id: string }
+	| { event: 'LaunchInstance'; id: string; server?: string | null; singleplayer_world?: string | null }
+	| { event: 'RunMRPack'; path: string }
+	| { event: 'AddSite'; url: string }
+	| { event: 'OpenSeedMap'; query: string }
+	| { event: 'OpenDiscovery' }
+	| { event: 'Nothing' }
 
-export interface OpeningCommand {
-	event: OpeningCommandEvent
-	id?: string
-	path?: string
-}
+export type OpeningCommandEvent = OpeningCommand['event']
 
 // Initialize the theseus API state
 // This should be called during the initializion/opening of the launcher

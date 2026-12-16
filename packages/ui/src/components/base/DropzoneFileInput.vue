@@ -91,7 +91,7 @@ async function handleClick() {
 			debug('directory mode')
 			const result = await open({ directory: true, multiple: false })
 			debug('open result:', result)
-			const path = typeof result === 'string' ? result : (result?.path ?? null)
+			const path = typeof result === 'string' ? result : null
 			debug('extracted path:', path)
 			if (path) {
 				debug('emitting change with path:', [path])

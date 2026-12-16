@@ -341,7 +341,7 @@ export async function executeAction(
 			}
 
 			if (!instanceId) {
-				const archive = await invoke('plugin:ymcl|ymcl_interop_pack_download_origin', {
+				const archive = await invoke<{ path: string }>('plugin:ymcl|ymcl_interop_pack_download_origin', {
 					origin,
 					entryId,
 				})
@@ -384,9 +384,9 @@ export async function executeAction(
 					// 两种 target 都给出可启动实例，否则把真实状态抛出来而不是拒绝。
 					instanceId =
 						done.target.type === 'new_instance'
-							? done.target.instance_id
+							? (done.target.instance_id ?? null)
 							: done.target.type === 'existing_instance'
-								? done.target.instance_id
+								? (done.target.instance_id ?? null)
 								: null
 					if (!instanceId) throw new Error('安装完成但未返回实例 ID')
 				}

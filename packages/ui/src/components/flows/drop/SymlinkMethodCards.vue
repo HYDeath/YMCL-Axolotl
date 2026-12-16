@@ -797,7 +797,7 @@ function selectMethod(value: 'copy' | 'symlink') {
 	method.value = value
 }
 
-const gameDirModeItems = ['isolated', 'not-isolated'] as const
+const gameDirModeItems: Array<'isolated' | 'not-isolated'> = ['isolated', 'not-isolated']
 
 function gameDirModeLabel(mode: (typeof gameDirModeItems)[number]) {
 	switch (mode) {

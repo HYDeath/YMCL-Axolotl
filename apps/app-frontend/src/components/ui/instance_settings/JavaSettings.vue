@@ -8,7 +8,7 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import { platform } from '@tauri-apps/plugin-os'
-import { computed, readonly, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 
 import JavaArgumentsInput from '@/components/ui/JavaArgumentsInput.vue'
 import JavaSelector from '@/components/ui/JavaSelector.vue'
@@ -20,7 +20,7 @@ import { edit, get_content_snapshot, get_optimal_jre_key } from '@/helpers/insta
 import { get } from '@/helpers/settings'
 import { injectInstanceSettings } from '@/providers/instance-settings'
 
-import type { AppSettings } from '../../../helpers/types'
+import type { AppSettings } from '../../../helpers/settings'
 
 const { handleError } = injectNotificationManager()
 const { formatMessage } = useVIntl()
@@ -86,8 +86,8 @@ const messages = defineMessages({
 const { instance } = injectInstanceSettings()
 const supportsMemoryOptimization = (await platform()) === 'windows'
 
-const globalSettings = (await get().catch(handleError)) as unknown as AppSettings
-const optimalJava = readonly(await get_optimal_jre_key(instance.value.id).catch(handleError))
+const globalSettings = (await get().catch(handleError)) as AppSettings
+const optimalJava = (await get_optimal_jre_key(instance.value.id).catch(handleError)) ?? null
 const requiredJavaVersion = optimalJava?.parsed_version ?? null
 
 const overrideJavaInstall = ref(!!instance.value.java_path)
@@ -171,7 +171,10 @@ const editInstanceObject = computed(() => ({
 				.trim()
 				.split(/\s+/)
 				.filter(Boolean)
-				.map((x: string) => x.split('=').filter(Boolean))
+				.map((entry): [string, string] => {
+					const [name, ...value] = entry.split('=')
+					return [name, value.join('=')]
+				})
 		: null,
 	memory: overrideMemorySettings.value ? memory.value : null,
 }))
@@ -208,7 +211,7 @@ watch(
 			v-model="displayedJava"
 			:disabled="!overrideJavaInstall"
 			:placeholder="formatMessage(messages.javaPathPlaceholder)"
-			:version="requiredJavaVersion"
+			:version="requiredJavaVersion ?? undefined"
 			select-all-versions
 		/>
 
@@ -263,7 +266,7 @@ watch(
 			id="java-args"
 			v-model="javaArgs"
 			:disabled="!overrideJavaArgs"
-			:gc-context="gcContext"
+			:gc-context="gcContext ?? undefined"
 			:show-auto-details="true"
 			:placeholder="formatMessage(messages.enterJavaArguments)"
 		/>

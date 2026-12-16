@@ -5,7 +5,7 @@
 			:active="translationActive"
 			:translations="translations"
 			:mode="translationMode"
-			:style="translationStyle"
+			:translation-style="translationStyle"
 		/>
 	</Card>
 </template>

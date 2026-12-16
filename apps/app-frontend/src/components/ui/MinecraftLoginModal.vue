@@ -8,6 +8,7 @@ import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 import { begin_device_login, poll_device_login } from '@/helpers/auth'
 
 type MinecraftCredential = {
+	account_id: string
 	account_type: 'microsoft'
 	profile: {
 		id: string

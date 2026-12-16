@@ -11,7 +11,7 @@ const REQUIRED_MOJANG_SERVICES = new Set(['account', 'session', 'services', 'pro
 export async function checkMojangAuthServers(retries = DEFAULT_RETRIES): Promise<boolean> {
 	for (let attempt = 0; attempt < retries; attempt++) {
 		try {
-			const statuses = await check_mojang_services()
+			const statuses: Array<{ service: string; reachable: boolean }> = await check_mojang_services()
 			const requiredStatuses = statuses.filter((status) =>
 				REQUIRED_MOJANG_SERVICES.has(status.service),
 			)

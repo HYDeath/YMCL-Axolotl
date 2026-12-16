@@ -123,7 +123,7 @@ const selectedDisplayMode = computed(() =>
 
 const skeletonCount = computed(() => {
 	const layout = ctx.effectiveLayout.value
-	if (layout === 'grid' || layout === 'gallery') return 6
+	if (layout === 'grid') return 6
 	// Match the visible list density without stacking a full viewport of rows.
 	return Math.min(ctx.maxResults?.value ?? 8, 8)
 })
@@ -233,7 +233,7 @@ const skeletonCount = computed(() => {
 							<ButtonStyled
 								v-for="option in ctx.displayModeOptions.value"
 								:key="option.id"
-								:type="ctx.displayMode.value === option.id ? 'filled' : 'transparent'"
+								:type="ctx.displayMode.value === option.id ? 'highlight' : 'transparent'"
 							>
 								<button
 									class="flex w-full items-center gap-2 !justify-start text-left"

@@ -102,7 +102,7 @@ watch(
 	},
 )
 
-function onError(e) {
+function onError(e: Event) {
 	console.log('Avatar image failed to load:', props.src, e)
 	failed.value = true
 }

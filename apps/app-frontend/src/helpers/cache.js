@@ -4,6 +4,7 @@ export async function get_project(id, cacheBehaviour) {
 	return await invoke('plugin:cache|get_project', { id, cacheBehaviour })
 }
 
+/** @returns {Promise<import('@modrinth/api-client').Labrinth.Projects.v2.Project[]>} */
 export async function get_project_many(ids, cacheBehaviour) {
 	return await invoke('plugin:cache|get_project_many', { ids, cacheBehaviour })
 }
@@ -12,6 +13,7 @@ export async function get_project_v3(id, cacheBehaviour) {
 	return await invoke('plugin:cache|get_project_v3', { id, cacheBehaviour })
 }
 
+/** @returns {Promise<import('@modrinth/api-client').Labrinth.Projects.v3.Project[]>} */
 export async function get_project_v3_many(ids, cacheBehaviour) {
 	return await invoke('plugin:cache|get_project_v3_many', { ids, cacheBehaviour })
 }
@@ -20,6 +22,7 @@ export async function get_version(id, cacheBehaviour) {
 	return await invoke('plugin:cache|get_version', { id, cacheBehaviour })
 }
 
+/** @returns {Promise<import('@modrinth/api-client').Labrinth.Versions.v2.Version[]>} */
 export async function get_version_many(ids, cacheBehaviour) {
 	return await invoke('plugin:cache|get_version_many', { ids, cacheBehaviour })
 }

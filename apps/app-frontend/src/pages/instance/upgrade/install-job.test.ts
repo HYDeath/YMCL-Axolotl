@@ -125,7 +125,7 @@ function submissionDependencies(calls: unknown[][], jobs: InstallJobSnapshot[] =
 			planId: string,
 			backup: boolean,
 			mode: 'direct' | 'copy_and_upgrade',
-			names: typeof displayNames,
+			names: import('@/helpers/instance-upgrade').InstanceUpgradeDisplayNames,
 		) => {
 			calls.push([planId, backup, mode, names])
 			return job(`job-${calls.length}`, 'queued')

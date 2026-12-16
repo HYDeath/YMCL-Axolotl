@@ -148,7 +148,8 @@ export function filterInstalledCurseForgeManualDownloads(
 	const installedCurseForgeFiles = new Set(
 		installedItems.flatMap((item) =>
 			(item.provider_refs ?? [])
-				.filter((reference) => reference.provider === 'curseforge' && reference.file_id != null)
+				.filter((reference) => reference.provider === 'curseforge')
+				.filter((reference) => reference.file_id != null)
 				.map((reference) => `${reference.project_id}:${reference.file_id}`),
 		),
 	)

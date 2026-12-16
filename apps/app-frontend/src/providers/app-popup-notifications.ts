@@ -23,7 +23,9 @@ export class AppPopupNotificationManager extends AbstractPopupNotificationManage
 	protected removeNotificationFromStorage(id: string | number): void {
 		const index = this.state.value.findIndex((n) => n.id === id)
 		if (index > -1) {
-			this.state.value.splice(index, 1)
+			const [notification] = this.state.value.splice(index, 1)
+			this.dismissed.keys = [...new Set([...this.dismissed.keys, this.key(notification)])]
+			this.saveDismissed()
 		}
 	}
 
@@ -70,12 +72,4 @@ export class AppPopupNotificationManager extends AbstractPopupNotificationManage
 		)
 	}
 
-	public override removeNotification(id: string | number): void {
-		const notification = this.state.value.find((item) => item.id === id)
-		super.removeNotification(id)
-		if (notification) {
-			this.dismissed.keys = [...new Set([...this.dismissed.keys, this.key(notification)])]
-			this.saveDismissed()
-		}
-	}
 }

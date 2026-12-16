@@ -126,7 +126,7 @@ function addTriangles(
 	normals: number[],
 	uvs: number[],
 	corners: Point[],
-	normal: Point,
+	normal: Readonly<Point>,
 	uvCorners: Array<[number, number]>,
 ): void {
 	const indices = corners.length === 3 ? [0, 1, 2] : [0, 1, 2, 0, 2, 3]
@@ -273,7 +273,7 @@ function addSurfaceBox(
 		const [u0, v0, u1, v1] = faceRect(d, face)
 		return [edgeUv(u0, false), edgeUv(v0, false), edgeUv(u1, true), edgeUv(v1, true)] as const
 	}
-	const addFace = (normal: Point, corners: Point[], uvCorners: Array<[number, number]>) =>
+	const addFace = (normal: Readonly<Point>, corners: Point[], uvCorners: Array<[number, number]>) =>
 		addTriangles(positions, normals, uvs, corners, normal, uvCorners)
 
 	{

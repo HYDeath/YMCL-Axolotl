@@ -119,7 +119,7 @@ function enabled(option: SyncedOption) {
 					:model-value="enabled(item.key)"
 					:disabled="section.disabled || mutation.isPending.value"
 					:aria-label="formatMessage(messages[item.label])"
-					@update:model-value="(value) => mutation.mutate({ option: item.key, enabled: value })"
+					@update:model-value="(value) => mutation.mutate({ option: item.key, enabled: !!value })"
 				/>
 			</div>
 		</template>

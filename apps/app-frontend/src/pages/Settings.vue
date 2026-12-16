@@ -26,7 +26,7 @@ import {
 	getSettingsSearchTargetId,
 	type SettingsSearchEntry,
 } from '@/components/ui/settings/settings-search-index'
-import { AxolotlBrandConfig } from '@/config'
+import { launcherName } from '@/launcher-brand'
 import { get, set } from '@/helpers/settings'
 import { injectAppUpdateDownloadProgress } from '@/providers/download-progress'
 import { useTheming } from '@/store/state'
@@ -67,8 +67,8 @@ const hasSearchQuery = computed(() => !!normalizeSettingsSearchText(searchQuery.
 const debouncedSearchQuery = ref('')
 const searchResultsPending = ref(false)
 const showContentSkeleton = ref(false)
-let searchDebounceTimer: ReturnType<typeof window.setTimeout> | undefined
-let searchHighlightTimer: ReturnType<typeof window.setTimeout> | undefined
+let searchDebounceTimer: number | undefined
+let searchHighlightTimer: number | undefined
 let categoryTransitionToken = 0
 
 const SEARCH_DEBOUNCE_MS = 120
@@ -205,7 +205,7 @@ const searchResults = computed<SettingsSearchResult[]>(() => {
 watch(
 	settings,
 	async () => {
-		await set(settings.value)
+		if (settings.value) await set(settings.value)
 	},
 	{ deep: true },
 )
@@ -473,10 +473,10 @@ const pageTitle: MessageDescriptor = settingsPageTitle
 							:class="themeStore.devMode ? 'text-brand' : 'text-secondary'"
 							@click="toggleDeveloperMode"
 						>
-							<img class="size-8 object-contain" src="@/assets/axolotl.png" alt="" />
+							<img class="size-8 object-contain" src="@/assets/xuanji.png" alt="" />
 						</button>
 						<div class="settings-footer-version min-w-0">
-							<p class="m-0 break-words">{{ AxolotlBrandConfig.productName }} {{ version }}</p>
+							<p class="m-0 break-words">{{ launcherName }} {{ version }}</p>
 							<p class="m-0 truncate">{{ platformName() }} {{ osVersion }}</p>
 						</div>
 					</div>

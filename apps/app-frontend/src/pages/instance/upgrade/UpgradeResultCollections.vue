@@ -192,7 +192,7 @@
 									<span v-if="item.target" aria-hidden="true">→</span>
 									<UpgradeVersionChangelogPopout
 										v-if="item.targetReleaseId"
-										:label="item.target"
+										:label="item.target ?? ''"
 										:provider="item.provider"
 										:project-id="item.projectId"
 										:release-id="item.targetReleaseId"
@@ -690,7 +690,7 @@ function searchFields(item: UpgradeDetailItem) {
 	]
 }
 function releaseLabel(item: UpgradeDetailItem, releaseId: string | null) {
-	return releaseId
+	return releaseId && item.provider && item.projectId
 		? upgradeVersionDisplayLabel(versionsQuery.data.value, {
 				provider: item.provider,
 				projectId: item.projectId,

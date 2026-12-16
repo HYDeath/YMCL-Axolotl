@@ -16,7 +16,17 @@ export interface GridDisplayState {
 	collapsedGroups: string[]
 }
 
-export function useGridGrouping<T extends Record<string, unknown>>(
+interface GridInstance {
+	name?: string
+	loader?: string | null
+	game_version?: string | null
+	groups?: string[] | null
+	last_played?: number | string | null
+	date_created?: string | null
+	date_modified?: string | null
+}
+
+export function useGridGrouping<T extends GridInstance>(
 	label: string,
 	instances: Ref<T[]>,
 	options: {

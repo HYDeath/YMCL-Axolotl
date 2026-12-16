@@ -143,6 +143,7 @@ const postOnReddit = computed(
 
 defineExpose({
 	show,
+	hide: () => shareModal.value?.hide(),
 })
 </script>
 

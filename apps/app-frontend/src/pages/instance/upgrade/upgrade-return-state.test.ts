@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import type { UpgradeFlowSnapshot } from './flow.ts'
+import { upgradePlan } from './plan-fixture.ts'
+
 import { reactive } from 'vue'
 
 import {
@@ -36,13 +39,13 @@ for (const route of ['compatibility', 'customize', 'confirm']) {
 		const snapshot = {
 			instanceId: 'instance-a',
 			returnFullPath: `/instance/instance-a/upgrade/${route}`,
-			targetEnvironment: { gameVersion: '26.1.2' },
-			plan: { id: 'same-plan' },
+			targetEnvironment: upgradePlan().targetEnvironment,
+			plan: upgradePlan(),
 			createFullBackup: true,
 			sharedUpgradeMode: null,
 			activeJobId: null,
 			result: null,
-		} as never
+		} satisfies UpgradeFlowSnapshot
 		parkUpgradeFlow(snapshot)
 		let hydratedPlanId: string | undefined
 		const restored = restoreUpgradeFlow('instance-a', snapshot.returnFullPath, (value) => {
@@ -59,28 +62,29 @@ test('confirm project return restores plan and confirm choices without replannin
 	const snapshot = {
 		instanceId: 'instance-a',
 		returnFullPath: '/instance/instance-a/upgrade/confirm',
-		targetEnvironment: { gameVersion: '26.1.2' },
-		plan: {
+		targetEnvironment: upgradePlan().targetEnvironment,
+		plan: upgradePlan({
 			id: 'same-plan',
-			selectedSolution: { kind: 'custom' },
-			customConstraints: [{ contentId: 'root', versionId: 'fixed' }],
-		},
+			selectedSolution: { kind: 'custom', selections: [], dependencyChanges: [], warnings: [] },
+			customConstraints: [{ contentId: 'root', provider: 'modrinth', projectId: 'root', versionId: 'fixed' }],
+		}),
 		createFullBackup: false,
 		directFullBackupPreference: false,
 		sharedUpgradeMode: 'direct',
 		activeJobId: null,
 		result: null,
-	} as never
+	} satisfies UpgradeFlowSnapshot
 	parkUpgradeFlow(snapshot)
-	let restoredSnapshot: typeof snapshot | null = null
+	const restored: UpgradeFlowSnapshot[] = []
 	restoreUpgradeFlow('instance-a', snapshot.returnFullPath, (value) => {
-		restoredSnapshot = value as typeof snapshot
+		restored.push(value)
 	})
 
-	assert.equal(restoredSnapshot?.plan.id, 'same-plan')
+	const [restoredSnapshot] = restored
+	assert.equal(restoredSnapshot?.plan?.id, 'same-plan')
 	assert.deepEqual(restoredSnapshot?.targetEnvironment, snapshot.targetEnvironment)
-	assert.deepEqual(restoredSnapshot?.plan.selectedSolution, snapshot.plan.selectedSolution)
-	assert.deepEqual(restoredSnapshot?.plan.customConstraints, snapshot.plan.customConstraints)
+	assert.deepEqual(restoredSnapshot?.plan?.selectedSolution, snapshot.plan.selectedSolution)
+	assert.deepEqual(restoredSnapshot?.plan?.customConstraints, snapshot.plan.customConstraints)
 	assert.equal(restoredSnapshot?.createFullBackup, false)
 	assert.equal(restoredSnapshot?.sharedUpgradeMode, 'direct')
 })

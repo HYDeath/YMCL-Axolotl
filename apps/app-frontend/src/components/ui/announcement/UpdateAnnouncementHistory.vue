@@ -54,11 +54,11 @@ const messages = defineMessages({
 	},
 	sourceYmcl: {
 		id: 'app.settings.updates.announcements.source.ymcl',
-		defaultMessage: 'Source: YMCL update platform (ymcl-content)',
+		defaultMessage: '璇玑之境 · 启动器更新',
 	},
 	loading: {
 		id: 'app.settings.updates.announcements.loading',
-		defaultMessage: 'Loading release history from YMCL update platform…',
+		defaultMessage: '正在加载启动器版本记录…',
 	},
 })
 

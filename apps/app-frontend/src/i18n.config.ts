@@ -2,9 +2,33 @@ import { buildLocaleMessages, createMessageCompiler, type CrowdinMessages } from
 import { uiLocaleModulesEager } from '@modrinth/ui/src/locales.eager.ts'
 import { createI18n } from 'vue-i18n'
 
+import { launcherName } from './launcher-brand'
+
 const localeModules = import.meta.glob<{ default: CrowdinMessages }>('./locales/*/index.json', {
 	eager: true,
 })
+
+const messages = buildLocaleMessages(localeModules, uiLocaleModulesEager)
+// Only brand bundled interface text. Keep credits, legal notices and server content verbatim.
+for (const locale of Object.values(messages)) {
+	for (const [key, value] of Object.entries(locale)) {
+		if (
+			key.startsWith('app.settings.about.') ||
+			key === 'app.settings.tabs.about' ||
+			key.includes('.copyright.')
+		) continue
+		if (key === 'app.onboarding.welcome.footer' && value.includes('YuDream')) {
+			locale[key] = `${launcherName} · Minecraft Launcher`
+		} else if (key === 'app.skins.sign-in.axolotl-alt') {
+			locale[key] = launcherName
+		} else if (value.includes('YMCL') || value.includes('YuDream')) {
+			locale[key] = value.replace(
+				/YMCL \(YuDream Launcher\)|YuDream Minecraft Launcher|\bYMCL\b|YuDream Admin/g,
+				launcherName,
+			)
+		}
+	}
+}
 
 const i18n = createI18n({
 	legacy: false,
@@ -13,7 +37,7 @@ const i18n = createI18n({
 	messageCompiler: createMessageCompiler(),
 	missingWarn: false,
 	fallbackWarn: false,
-	messages: buildLocaleMessages(localeModules, uiLocaleModulesEager),
+	messages,
 })
 
 export function resolveInitialLocale(preferredLocales: readonly string[]): string {

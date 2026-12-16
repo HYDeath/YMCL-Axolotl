@@ -8,7 +8,7 @@ const props = withDefaults(
 	defineProps<{
 		project: {
 			body: string
-			color: number
+			color?: number | null
 		}
 	}>(),
 	{},
@@ -31,7 +31,7 @@ function decimalToHexColor(decimal: number) {
 }
 
 const color = computed(() => {
-	return decimalToHexColor(props.project.color)
+	return decimalToHexColor(props.project.color ?? 0)
 })
 </script>
 <style scoped lang="scss">

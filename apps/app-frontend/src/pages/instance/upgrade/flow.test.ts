@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
+import { upgradePlan } from './plan-fixture.ts'
+
 import { ref } from 'vue'
 
 import type { InstallJobSnapshot } from '@/helpers/install'
@@ -20,29 +22,32 @@ function selectionFlow(plan: InstanceUpgradePlan | null): InstanceUpgradeFlow {
 }
 
 test('selection route requires an unblocked plan with a selected solution', () => {
-	const selectedSolution = { kind: 'newest', selections: [], dependencyChanges: [], warnings: [] }
+	const selectedSolution = { kind: 'newest' as const, selections: [], dependencyChanges: [], warnings: [] }
 	assert.equal(isUpgradeRouteAvailable('selection', selectionFlow(null)), false)
 	assert.equal(
 		isUpgradeRouteAvailable(
 			'selection',
-			selectionFlow({ blockingIssues: [], selectedSolution: null } as InstanceUpgradePlan),
+			selectionFlow(upgradePlan({ blockingIssues: [], selectedSolution: null })),
 		),
 		false,
 	)
 	assert.equal(
 		isUpgradeRouteAvailable(
 			'selection',
-			selectionFlow({
-				blockingIssues: [{ code: 'dependency_conflict' }],
+			selectionFlow(upgradePlan({
+				blockingIssues: [{
+					code: 'dependency_conflict', message: 'Conflict', contentId: null,
+					provider: null, projectId: null, conflictingProjectId: null, dependencyRequirements: [],
+				}],
 				selectedSolution,
-			} as InstanceUpgradePlan),
+			})),
 		),
 		false,
 	)
 	assert.equal(
 		isUpgradeRouteAvailable(
 			'selection',
-			selectionFlow({ blockingIssues: [], selectedSolution } as InstanceUpgradePlan),
+			selectionFlow(upgradePlan({ blockingIssues: [], selectedSolution })),
 		),
 		true,
 	)

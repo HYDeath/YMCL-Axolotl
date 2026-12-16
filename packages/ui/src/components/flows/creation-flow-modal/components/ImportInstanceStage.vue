@@ -65,7 +65,7 @@ async function handleOpenFilePicker() {
 		const result = await open({
 			multiple: false,
 		})
-		const filePath = typeof result === 'string' ? result : (result?.path ?? null)
+		const filePath = typeof result === 'string' ? result : null
 		if (!filePath) return
 
 		if (ctx.onImportFileReceived) {
@@ -96,7 +96,7 @@ async function handleOpenFolderPicker() {
 	try {
 		const { open } = await import('@tauri-apps/plugin-dialog')
 		const result = await open({ multiple: false, directory: true })
-		const filePath = typeof result === 'string' ? result : (result?.path ?? null)
+		const filePath = typeof result === 'string' ? result : null
 		if (!filePath) return
 
 		if (ctx.onImportFileReceived) {

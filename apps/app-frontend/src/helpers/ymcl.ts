@@ -285,7 +285,9 @@ export interface YmclPageDescriptor {
 export interface YmclDataSource {
 	id: string
 	provider_code?: string
+	providerCode?: string
 	source_code?: string
+	sourceCode?: string
 	/** Adapter-provided human-readable labels (snake/camel both accepted). */
 	title?: string
 	name?: string
@@ -342,6 +344,7 @@ export interface InteropArtifact {
 }
 
 export interface InteropPackEntry {
+	source?: { site_id: string } | null
 	id: string
 	name?: string | null
 	summary?: string | null

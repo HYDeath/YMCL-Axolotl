@@ -1,3 +1,5 @@
+export { ServerModpackContent } from './src/components'
+export { getCompatibleLoaderAliases, normalizeLoaderAlias } from './src/utils/version-compatibility'
 export * from './src/components'
 export * from './src/composables'
 export * from './src/layouts'

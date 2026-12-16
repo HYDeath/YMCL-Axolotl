@@ -10,7 +10,7 @@ function createContext(overrides: Partial<Parameters<typeof buildGcCandidateChai
 		systemCpuCores: 16,
 		systemLogicalProcessors: 16,
 		modCount: 100,
-		loader: 'forge',
+		loader: 'forge' as const,
 		...overrides,
 	}
 }
@@ -145,7 +145,7 @@ test('buildGcCandidateChain for PCL only falls back to G1', () => {
 })
 
 test('buildGcCandidateChain never repeats the preferred strategy', () => {
-	for (const preferred of ['zgc', 'shenandoah', 'pcl', 'g1gc-mojang']) {
+	for (const preferred of ['zgc', 'shenandoah', 'pcl', 'g1gc-mojang'] as const) {
 		const { ids } = buildGcCandidateChain(createContext(), preferred)
 		assert.equal(ids[0], preferred)
 		assert.equal(new Set(ids).size, ids.length)

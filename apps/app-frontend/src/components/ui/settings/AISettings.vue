@@ -851,7 +851,7 @@ onMounted(async () => {
 					:model-value="state.settings.enabled"
 					:disabled="masterBusy"
 					small
-					@update:model-value="setMasterEnabled"
+					@update:model-value="setMasterEnabled(!!$event)"
 				/>
 			</div>
 		</aside>
@@ -913,7 +913,7 @@ onMounted(async () => {
 								:model-value="config.enabled"
 								:disabled="busy"
 								small
-								@update:model-value="setProviderEnabledById(definition.id, $event)"
+								@update:model-value="setProviderEnabledById(definition.id, !!$event)"
 							/>
 						</div>
 					</article>
@@ -963,7 +963,7 @@ onMounted(async () => {
 								:model-value="config.enabled"
 								:disabled="busy"
 								small
-								@update:model-value="setProviderEnabledById(definition.id, $event)"
+								@update:model-value="setProviderEnabledById(definition.id, !!$event)"
 							/>
 						</div>
 					</article>
@@ -1010,7 +1010,7 @@ onMounted(async () => {
 								:model-value="config.enabled"
 								:disabled="busy"
 								small
-								@update:model-value="setProviderEnabledById(definition.id, $event)"
+								@update:model-value="setProviderEnabledById(definition.id, !!$event)"
 							/>
 						</div>
 					</article>
@@ -1040,7 +1040,7 @@ onMounted(async () => {
 						:id="`ai-provider-${selectedDefinition.id}`"
 						:model-value="selectedConfig.enabled"
 						:disabled="busy"
-						@update:model-value="setProviderEnabled"
+						@update:model-value="setProviderEnabled(!!$event)"
 					/>
 				</div>
 			</header>
@@ -1353,7 +1353,7 @@ onMounted(async () => {
 								:model-value="model.enabled"
 								:disabled="busy"
 								small
-								@update:model-value="setModelEnabled(model.id, $event)"
+								@update:model-value="setModelEnabled(model.id, !!$event)"
 							/>
 						</div>
 					</div>

@@ -654,7 +654,7 @@ function onDatabaseOperationModalHide() {
 					<p class="m-0 text-sm text-secondary">
 						{{ formatMessage(messages.updateSource) }}：
 						<strong v-if="isYmclUpdateConfigured()" class="text-contrast">
-							{{ getUpdatePlatformLabel() || 'YMCL 更新平台' }}
+							{{ getUpdatePlatformLabel() || '启动器更新' }}
 						</strong>
 						<strong v-else class="text-contrast">Axolotl update.axlmc.org（回退）</strong>
 					</p>

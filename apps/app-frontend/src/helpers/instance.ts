@@ -1225,7 +1225,10 @@ export async function kill(instanceId: string): Promise<void> {
 }
 
 // Edits an instance
-export async function edit(instanceId: string, editInstance: Partial<GameInstance>): Promise<void> {
+// Optional instance overrides are cleared by sending an explicit null.
+type InstancePatch = { [K in keyof GameInstance]?: GameInstance[K] | (undefined extends GameInstance[K] ? null : never) }
+
+export async function edit(instanceId: string, editInstance: InstancePatch): Promise<void> {
 	return await invoke('plugin:instance|instance_edit', { instanceId, editInstance })
 }
 

@@ -129,6 +129,7 @@ const {
 })
 
 const lastSelectedIndex = ref<number | null>(null)
+const selectionAnchor = () => lastSelectedIndex
 
 function handleSort(column: ContentCardTableSortColumn) {
 	if (!props.sortable) return
@@ -294,7 +295,7 @@ function handleSort(column: ContentCardTableSortColumn) {
 							toggleItemSelection(
 								item.id,
 								val ?? false,
-								lastSelectedIndex,
+								selectionAnchor(),
 								visibleRange.start + idx,
 								event,
 								item,
@@ -380,7 +381,7 @@ function handleSort(column: ContentCardTableSortColumn) {
 				]"
 				@select="
 					(val, event) =>
-						toggleItemSelection(item.id, val ?? false, lastSelectedIndex, index, event, item)
+						toggleItemSelection(item.id, val ?? false, selectionAnchor(), index, event, item)
 				"
 				@update:enabled="(val) => emit('update:enabled', item.id, val)"
 				@delete="(e: MouseEvent) => emit('delete', item.id, e)"

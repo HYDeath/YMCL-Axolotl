@@ -73,9 +73,9 @@
 
 			<Suspense>
 				<TresMesh
-					:position="spotlightPosition"
+					:position="new THREE.Vector3(...spotlightPosition)"
 					:rotation="[-Math.PI / 2, 0, 0]"
-					:scale="spotlightScale"
+					:scale="new THREE.Vector3(...spotlightScale)"
 				>
 					<TresCircleGeometry :args="[1, 128]" />
 					<TresShaderMaterial v-bind="radialSpotlightShader" />
@@ -85,12 +85,12 @@
 			<TresPerspectiveCamera
 				:make-default.camel="true"
 				:fov="cameraConfig.fov"
-				:position="cameraConfig.position"
+				:position="new THREE.Vector3(...cameraConfig.position)"
 				:look-at="cameraConfig.target"
 			/>
 
 			<TresAmbientLight :intensity="2" />
-			<TresDirectionalLight :position="[-3, 4, -2]" :intensity="1.2" />
+			<TresDirectionalLight :position="new THREE.Vector3(-3, 4, -2)" :intensity="1.2" />
 		</TresCanvas>
 
 		<div v-if="showLoading" class="absolute inset-0 flex items-center justify-center">

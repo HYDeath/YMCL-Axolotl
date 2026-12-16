@@ -23,6 +23,15 @@ const instance = (link: GameInstance['link'] = null): GameInstance => ({
 	submitted_time_played: 0,
 	recent_time_played: 0,
 	hooks: {},
+	synced_options: {
+		game_options: false,
+		command_history: false,
+		multiplayer_servers: false,
+		creative_hotbars: false,
+		screenshots: false,
+		resource_packs: false,
+		data_packs: false,
+	},
 })
 
 test('eligibility allows local/shared and excludes managed packs', () => {

@@ -14,7 +14,7 @@ const props = defineProps<{
 	active: boolean
 	translations: Record<string, string>
 	mode: TranslationMode
-	style: TranslationStyle
+	translationStyle: TranslationStyle
 	format?: 'markdown' | 'html'
 }>()
 
@@ -28,13 +28,13 @@ const renderedDescription = computed(() => {
 		prepareDescription(props.description, props.format),
 		props.translations,
 		props.mode,
-		props.style,
+		props.translationStyle,
 	)
 })
 
 const translationOnlyClass = computed(() =>
 	props.active && props.mode === 'translation-only'
-		? ['ax-translation-only', `ax-translation-style-${props.style}`]
+		? ['ax-translation-only', `ax-translation-style-${props.translationStyle}`]
 		: [],
 )
 </script>

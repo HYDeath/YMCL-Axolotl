@@ -23,6 +23,7 @@ const base = {
 	solution: { kind: 'custom', selections: [], dependencyChanges: [], warnings: [] },
 	externalChanges: [],
 	skippedDueToExternalConflict: [],
+	compatibilityWarnings: [],
 } as InstanceUpgradeResult
 
 test('structured warning maps by stable code', () => {

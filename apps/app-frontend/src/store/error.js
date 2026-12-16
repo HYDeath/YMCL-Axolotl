@@ -18,6 +18,7 @@ export const useError = defineStore('errorsStore', {
 		setMinecraftLaunchErrorHandler(handler) {
 			this.minecraftLaunchErrorHandler = handler
 		},
+		/** @param {string | null} [source] */
 		showError(error, context, closable = true, source = null) {
 			if (this.minecraftLaunchErrorHandler?.(error, context)) return
 			if (

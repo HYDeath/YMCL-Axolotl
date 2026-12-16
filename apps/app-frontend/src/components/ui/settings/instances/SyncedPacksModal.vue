@@ -27,7 +27,7 @@ const messages = defineMessages({
 	empty: { id: 'app.settings.synced-packs.empty', defaultMessage: 'No synced packs' },
 })
 const query = useQuery(computed(() => syncedPackQueryOptions(type.value)))
-const packs = computed(() => query.value.data.value ?? [])
+const packs = computed(() => query.data.value ?? [])
 const mutation = useMutation({
 	mutationFn: async (request: { id: string; enabled?: boolean; remove?: boolean }) => {
 		if (request.remove) await remove_synced_pack(request.id)

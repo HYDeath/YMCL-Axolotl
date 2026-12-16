@@ -160,7 +160,7 @@ watch(project, (value) => {
 				:active="false"
 				:translations="{}"
 				mode="translation-only"
-				style="weakened"
+				translation-style="weakened"
 				:format="project.descriptionFormat === 'html' ? 'html' : 'markdown'"
 			/>
 			<section data-onboarding-id="schematic-files" class="flex flex-col gap-3">

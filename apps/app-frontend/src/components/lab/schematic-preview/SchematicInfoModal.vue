@@ -17,7 +17,8 @@ const emit = defineEmits<{
 	focusRegion: [region: SchematicRegion]
 }>()
 
-const { formatMessage, formatNumber } = useVIntl()
+const { formatMessage, locale } = useVIntl()
+const formatNumber = (value: number) => value.toLocaleString(locale.value)
 const modal = useTemplateRef<InstanceType<typeof NewModal>>('modal')
 
 const messages = defineMessages({

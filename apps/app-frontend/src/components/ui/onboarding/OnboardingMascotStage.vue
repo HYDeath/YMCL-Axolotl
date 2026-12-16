@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import logoVisual from '@/assets/axolotl.png'
+import logoVisual from '@/assets/xuanji.png'
 
 defineProps<{
 	alt: string

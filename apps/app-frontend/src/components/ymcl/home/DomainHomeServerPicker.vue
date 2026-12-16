@@ -53,7 +53,34 @@ watch(
 </script>
 
 <template>
-	<div v-if="selected" class="min-w-0 shrink-0">
+	<div
+		v-if="servers.length === 2"
+		role="group"
+		:aria-label="formatMessage(messages.choose)"
+		class="grid shrink-0 grid-cols-2 gap-2"
+	>
+		<button
+			v-for="row in servers"
+			:key="row.serverId"
+			type="button"
+			class="min-w-0 cursor-pointer rounded-xl border border-solid px-3 py-2 text-left text-white backdrop-blur-md transition-colors disabled:cursor-wait"
+			:class="row.serverId === selectedId ? 'border-[#f6d594] bg-[#243348db]' : 'border-white/20 bg-black/30 hover:bg-white/10'"
+			:disabled="disabled"
+			:aria-pressed="row.serverId === selectedId"
+			@click="select(row.serverId)"
+		>
+			<span class="flex items-center gap-2 text-sm font-semibold">
+				<span class="truncate" :title="row.name">{{ row.name }}</span>
+				<CheckIcon v-if="row.serverId === selectedId" class="ml-auto size-4 shrink-0 text-[#ffe2a3]" />
+			</span>
+			<span class="mt-1 flex min-w-0 items-center gap-1.5 truncate text-xs text-white/75">
+				<span v-if="row.status !== 'unknown'" class="size-1.5 shrink-0 rounded-full" :class="row.status === 'online' ? 'bg-green' : 'bg-red'" />
+				<span v-if="row.targetVersion" class="truncate" :title="row.packId">{{ row.targetVersion }}</span>
+				<span v-if="row.requiredVersion" class="truncate">MC {{ row.requiredVersion }}</span>
+			</span>
+		</button>
+	</div>
+	<div v-else-if="selected" class="min-w-0 shrink-0">
 		<div class="flex min-w-0 items-center gap-3">
 			<DomainHomeServerIdentity :server="selected" />
 			<button

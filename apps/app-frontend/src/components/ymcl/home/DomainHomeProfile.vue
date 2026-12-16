@@ -15,6 +15,7 @@ const { formatMessage } = useVIntl()
 const profile = computed(() => accountsCard.value?.selectedProfile)
 const signedIn = computed(() => store.session?.domain_id === store.activeDomainId)
 const messages = defineMessages({
+	qqLogin: { id: 'app.ymcl.landing.qq-login', defaultMessage: 'Sign in with QQ' },
 	switchProfile: { id: 'minecraft-account.switch-profile', defaultMessage: 'Switch profile' },
 	notSignedIn: { id: 'minecraft-account.not-signed-in', defaultMessage: 'Not signed in' },
 	signIn: { id: 'minecraft-account.domain-sign-in', defaultMessage: 'Sign in to {domain}' },
@@ -22,13 +23,24 @@ const messages = defineMessages({
 
 function switchProfile() {
 	if (signedIn.value) void accountsCard.value?.showProfileSwitch()
-	else accountsCard.value?.showDomainLogin()
+	else if (accountsCard.value) accountsCard.value.showDomainLogin()
+	else store.requireLogin(true)
 }
 </script>
 
 <template>
 	<button
-		v-if="accountsCard"
+		v-if="store.loginRequired && store.isLauncherSite"
+		type="button"
+		class="guest-login"
+		:disabled="store.loggingIn || accountsCard?.loginDisabled"
+		@click="switchProfile"
+	>
+		<LogInIcon class="size-5" />
+		{{ formatMessage(messages.qqLogin) }}
+	</button>
+	<button
+		v-else-if="accountsCard"
 		type="button"
 		class="flex max-w-full items-center gap-3 rounded-xl border border-solid border-white/15 bg-black/20 px-3 py-2.5 text-left text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
 		:disabled="accountsCard.profileSwitchDisabled"
@@ -59,3 +71,27 @@ function switchProfile() {
 		<LogInIcon v-else class="size-4 shrink-0 text-white/65" />
 	</button>
 </template>
+
+<style scoped>
+.guest-login {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 0.625rem;
+	padding: 0.9rem 2.25rem;
+	border: 1px solid #ffedbf;
+	border-radius: var(--radius-lg);
+	background: linear-gradient(115deg, #ffedc6, #edc57d);
+	color: #39250f;
+	font: inherit;
+	font-weight: 650;
+	cursor: pointer;
+}
+.guest-login:hover {
+	background: #fff1ce;
+}
+.guest-login:disabled {
+	opacity: 0.65;
+	cursor: wait;
+}
+</style>

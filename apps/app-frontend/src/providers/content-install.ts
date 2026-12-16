@@ -273,23 +273,23 @@ const modpackInstalledBodyMessage = defineMessage({
 	defaultMessage: 'Installed {count, number} content files from CurseForge.',
 })
 
-const RESOLVABLE_PROJECT_TYPES = new Set<Labrinth.Content.v3.ContentType>([
+const RESOLVABLE_PROJECT_TYPES: readonly Labrinth.Content.v3.ContentType[] = [
 	'mod',
 	'plugin',
 	'datapack',
 	'resourcepack',
 	'shader',
 	'modpack',
-])
+]
 
 function resolveContentType(projectType?: Labrinth.Projects.v2.ProjectType) {
-	return projectType && RESOLVABLE_PROJECT_TYPES.has(projectType) ? projectType : 'mod'
+	return RESOLVABLE_PROJECT_TYPES.find((type) => type === projectType) ?? 'mod'
 }
 
 function isVersionCompatible(
 	version: Labrinth.Versions.v2.Version,
 	project: Labrinth.Projects.v2.Project,
-	instance: GameInstance,
+	instance: InstallTargetInstance,
 ) {
 	if (project.project_type === 'resourcepack') return true
 
@@ -304,7 +304,7 @@ function isVersionCompatible(
 function findPreferredVersion(
 	versions: Labrinth.Versions.v2.Version[],
 	project: Labrinth.Projects.v2.Project,
-	instance: GameInstance,
+	instance: InstallTargetInstance,
 ) {
 	const projectType = project.project_type ?? 'mod'
 	if (projectType === 'resourcepack') return versions[0]
@@ -1027,7 +1027,7 @@ export function createContentInstall(opts: {
 			if (sessionId !== currentSessionId) return
 			const newInstanceMap: Record<string, InstallTargetInstance> = {}
 			const newInstances: ContentInstallInstance[] = candidates.map((instance) => {
-				newInstanceMap[instance.id] = instance
+				newInstanceMap[instance.id] = { ...instance, icon_path: instance.icon_path ?? undefined }
 				const displayIcon = getDisplayInstanceIcon(instance.icon_path, instance.loader)
 				return {
 					id: instance.id,
@@ -1435,7 +1435,7 @@ export function createContentInstall(opts: {
 			instanceId: instance.id,
 			installedCount: result.installed.length,
 			manualCount: (result.manualDownloads ?? []).length,
-			failedCount: (result.failed ?? []).length,
+			failedCount: (result.failedDownloads ?? []).length,
 		})
 
 		showManualCurseForgeDownloads(instance.id, result)
@@ -1541,6 +1541,8 @@ export function createContentInstall(opts: {
 				title: fallback.title,
 				iconUrl: fallback.iconUrl ?? null,
 				versionNumber: fallback.versionNumber,
+				fileName: fallback.versionNumber,
+				versionMismatch: false,
 				description: fallbackProject?.description,
 				projectUrl: fallbackProject ? projectPageUrl(fallbackProject) : undefined,
 				requiredBy: [titleById.get(fallback.parentProjectId) ?? String(fallback.parentProjectId)],

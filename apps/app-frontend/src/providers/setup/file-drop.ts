@@ -25,7 +25,7 @@ export function setupFileDropProvider() {
 		internalDragActive = false
 	})
 
-	const provider = {
+	const provider: Parameters<typeof provideFileDrop>[0] = {
 		async listenNativeFileDrop(handler) {
 			return await getCurrentWebview().onDragDropEvent((event: { payload: DragDropEvent }) => {
 				const payload = event.payload

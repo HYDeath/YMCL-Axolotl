@@ -19,7 +19,7 @@ export type BuiltinTextureRegion = {
 const blockDefinitions = blockDefinitionsData as Record<string, unknown>
 const blockModels = blockModelsData as Record<string, unknown>
 const blockDefaultProperties = blockDefaultPropertiesData as Record<string, Record<string, string>>
-const atlasUvs = atlasUvData as Record<string, RawTextureRegion>
+const atlasUvs = atlasUvData as Record<string, number[]>
 const blockNames = blockNameData as {
 	en_us: Record<string, string>
 	zh_cn: Record<string, string>

@@ -332,7 +332,7 @@ const baseInstances = computed(() =>
 				name: instance.name,
 				icon_path: instance.icon_path,
 				eligible:
-					!instance.quarantined &&
+					!('quarantined' in instance && instance.quarantined) &&
 					(baseOption.value !== 'multiplayer_servers' || canSourceMultiplayerServers(instance)),
 			})),
 )
@@ -596,7 +596,7 @@ onScopeDispose(clearBaseSource)
 								:model-value="globalOptions[row.option]"
 								:disabled="!canToggleGlobalOptions"
 								:aria-label="formatMessage(messages[row.title])"
-								@update:model-value="(enabled) => toggleGlobalOption(row.option, enabled)"
+								@update:model-value="(enabled) => toggleGlobalOption(row.option, !!enabled)"
 							/>
 						</div>
 					</div>

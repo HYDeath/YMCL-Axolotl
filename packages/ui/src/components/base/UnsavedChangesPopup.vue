@@ -40,7 +40,7 @@ const props = withDefaults(
 )
 
 const shown = computed(() =>
-	Object.keys(props.modified).some((key) => !isEqual(props.original[key], props.modified[key])),
+	(Object.keys(props.modified) as (keyof T)[]).some((key) => !isEqual(props.original[key], props.modified[key])),
 )
 
 function localizeIfPossible(message: MessageDescriptor | string) {

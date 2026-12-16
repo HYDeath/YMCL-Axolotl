@@ -99,7 +99,8 @@ export interface DomainPackServerDiagnostic {
 	ok: boolean
 }
 
-export function useDomainPacks() {
+export function useDomainPacks(autoRefresh = true) {
+	let revision = 0
 	const { addNotification } = injectNotificationManager()
 	const { formatMessage } = useVIntl()
 	const ymclStore = useYmclStore()
@@ -183,7 +184,9 @@ export function useDomainPacks() {
 
 	/** 同一服务器重传包会换新 packId，安装身份按 packId 优先、serverId 兜底。 */
 	function installFor(pack: DomainPackEntry): DomainPackInstall | undefined {
-		const byPack = installsByPack.value.get(pack.packId)?.[0]
+		const byPack = installsByPack.value.get(pack.packId)?.find(
+			(item) => item.serverId === pack.serverId,
+		)
 		if (byPack) return byPack
 		for (const installs of installsByPack.value.values()) {
 			const match = installs.find(
@@ -205,7 +208,12 @@ export function useDomainPacks() {
 	}
 
 	async function refresh() {
-		if (!hasDomainFace.value) {
+		const request = ++revision
+		const domain = ymclStore.activeDomainId
+		const user = ymclStore.session?.session.user_id
+		const current = () => request === revision && domain === ymclStore.activeDomainId && user === ymclStore.session?.session.user_id
+		if (!hasDomainFace.value || ymclStore.loginRequired) {
+			loading.value = false
 			packs.value = []
 			installsByPack.value = new Map()
 			serverDiagnostics.value = []
@@ -217,8 +225,10 @@ export function useDomainPacks() {
 		loadError.value = ''
 		try {
 			const servers = await invoke<ServerOption[]>('plugin:ymcl|ymcl_mip_servers')
+			if (!current()) return
 			const bound = servers.filter((server) => server.binding?.packId)
 			if (bound.length === 0) {
+				installsByPack.value = new Map()
 				packs.value = []
 				serverDiagnostics.value = []
 				emptyReason.value = 'no-bound'
@@ -281,21 +291,6 @@ export function useDomainPacks() {
 					},
 				),
 			)
-			serverDiagnostics.value = previews.map((item) => item.diagnostic)
-			// 同一个包可能被多个服务器绑定：只保留首个入口。
-			const seen = new Set<string>()
-			packs.value = previews
-				.map((item) => item.entry)
-				.filter((pack) => {
-					if (!pack || seen.has(pack.packId)) return false
-					seen.add(pack.packId)
-					return true
-				})
-			if (packs.value.length === 0) {
-				// 有绑定但全部解析不出可用包：多半是绑定指向的包/版本已被删除。
-				emptyReason.value = 'no-pack'
-			}
-
 			const instances = await list().catch(() => [])
 			const installs = await Promise.all(
 				instances.map(async (instance): Promise<DomainPackInstall | null> => {
@@ -321,15 +316,21 @@ export function useDomainPacks() {
 				group.push(install)
 				grouped.set(install.packId, group)
 			}
+			if (!current()) return
+			serverDiagnostics.value = previews.map((item) => item.diagnostic)
+			packs.value = previews.flatMap(({ entry }) => entry ? [entry] : [])
+			if (!packs.value.length) emptyReason.value = 'no-pack'
 			installsByPack.value = grouped
 		} catch (error) {
+			if (!current()) return
+			installsByPack.value = new Map()
 			// 服务器列表都拿不到（无 MIP 面/会话失效/权限点未授权）：面板显示
 			// 失败原因而不是无声消失。
 			packs.value = []
 			emptyReason.value = 'load-failed'
 			loadError.value = ymclErrorMessage(error)
 		} finally {
-			loading.value = false
+			if (current()) loading.value = false
 		}
 	}
 
@@ -407,7 +408,7 @@ export function useDomainPacks() {
 					text: `${archive.pack_id} → ${version}`,
 					type: 'success',
 				})
-			if (ymclStore.activeDomainId === domainId) await refresh()
+			if (autoRefresh && ymclStore.activeDomainId === domainId) await refresh()
 			const result = { ok: true, instanceId, version, warning, update } as const
 			operations.finish(handle, result)
 			return result
@@ -430,11 +431,7 @@ export function useDomainPacks() {
 		pack: DomainPackEntry,
 		options: DomainPackOperationOptions = {},
 	): Promise<DomainPackOperationResult | undefined> {
-		let install = options.instanceId
-			? [...installsByPack.value.values()]
-					.flat()
-					.find((item) => item.instanceId === options.instanceId)
-			: installFor(pack)
+		let install = options.instanceId ? undefined : installFor(pack)
 		if ((!install && !options.instanceId) || updatingInstance.value || downloadingServer.value)
 			return
 		const domainId = ymclStore.activeDomainId
@@ -463,23 +460,24 @@ export function useDomainPacks() {
 		}
 		updatingInstance.value = options.instanceId ?? install!.instanceId
 		try {
-			if (!install) {
-				const check = await ymcl.preLaunchCheck(options.instanceId!)
+			if (options.instanceId) {
+				const check = await ymcl.preLaunchCheck(options.instanceId)
 				requireSameDomain()
 				if (
 					!check.managed ||
 					!check.pack_id ||
-					(check.pack_id !== pack.packId && check.server_id !== pack.serverId)
+					(check.server_id ? check.server_id !== pack.serverId : check.pack_id !== pack.packId)
 				)
 					throw new Error(formatMessage(messages.updateFailed))
 				install = {
-					instanceId: options.instanceId!,
+					instanceId: options.instanceId,
 					instanceName: '',
 					serverId: check.server_id ?? pack.serverId,
 					packId: check.pack_id,
 					currentVersion: check.current_version ?? '',
 				}
 			}
+			if (!install) throw new Error(formatMessage(messages.updateFailed))
 			let outcome: DomainPackOperationResult
 			if (install.packId === pack.packId) {
 				// 同一包的版本推进：MIP WF-5 增量更新。
@@ -507,7 +505,7 @@ export function useDomainPacks() {
 					packId: pack.packId,
 					instanceId: install.instanceId,
 				})
-				const archive = await ymcl.downloadPackMrpack(pack.serverId, null, [])
+				const archive = await ymcl.downloadPackMrpack(pack.serverId, pack.packId, [])
 				requireSameDomain()
 				const job = await install_pack_to_existing_instance(
 					install.instanceId,
@@ -551,7 +549,7 @@ export function useDomainPacks() {
 					})
 				outcome = { ok: true, instanceId: install.instanceId, version, warning, update }
 			}
-			if (ymclStore.activeDomainId === domainId) await refresh()
+			if (autoRefresh && ymclStore.activeDomainId === domainId) await refresh()
 			operations.finish(handle, outcome)
 			return outcome
 		} catch (error) {
@@ -575,18 +573,13 @@ export function useDomainPacks() {
 		return { ok: false, error }
 	}
 
-	watch(
-		() => ymclStore.activeDomainId,
-		() => void refresh(),
-	)
-	// 发布/绑定推送到达后重拉：否则面板停留在发布前的旧条目上
-	// （旧条目缺 requiredVersion，下载会被误判为"未声明游戏版本"）。
-	watch(
-		() => ymclStore.dataEpoch,
-		() => void refresh(),
-	)
-
-	onMounted(() => void refresh())
+	if (autoRefresh) {
+		watch(
+			[() => ymclStore.activeDomainId, () => ymclStore.session?.session.user_id, () => ymclStore.dataEpoch],
+			() => void refresh(),
+		)
+		onMounted(() => void refresh())
+	}
 
 	return {
 		loading,

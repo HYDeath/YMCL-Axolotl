@@ -208,7 +208,7 @@ async function updatePack(row: DomainServerRow) {
 	const entry = packEntryFor(row)
 	if (!entry) return
 	try {
-		await update(entry)
+		await update(entry, { instanceId: row.install?.instanceId })
 	} catch (error) {
 		handleError(error)
 	}

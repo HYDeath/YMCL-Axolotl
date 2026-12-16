@@ -10,6 +10,7 @@ import i18n, {
 	isFollowingSystemLocale,
 	setFollowSystemLocale,
 } from '@/i18n.config'
+import { launcherName } from '@/launcher-brand'
 
 import { onboardingMessages, type OnboardingStep } from './onboardingConfig'
 
@@ -135,8 +136,8 @@ async function toggleFollowSystem() {
 				<div class="onboarding-welcome-logo">
 					<AxolotlLogo icon-only />
 				</div>
-				<div class="onboarding-welcome-wordmark" aria-label="YuDream Minecraft Launcher">
-					<span class="onboarding-welcome-wordmark-core" data-wordmark="YuDream"> YuDream </span>
+				<div class="onboarding-welcome-wordmark" :aria-label="launcherName">
+					<span class="onboarding-welcome-wordmark-core" :data-wordmark="launcherName">{{ launcherName }}</span>
 					<span class="onboarding-welcome-wordmark-suffix" data-wordmark="Minecraft Launcher">
 						Minecraft Launcher
 					</span>
