@@ -290,6 +290,7 @@ const uploadDataUrl = ref<string | null>(null)
 const uploadFilename = ref('skin.png')
 const uploading = ref(false)
 const uploadError = ref<string | null>(null)
+const uploadModalOpen = ref(false)
 const skinToDelete = ref<YmclClosetSkin | null>(null)
 
 const activeProfile = computed(
@@ -546,6 +547,7 @@ function openUploadModal(kind: 'skin' | 'cape' = 'skin') {
 	uploadFilename.value = kind === 'cape' ? 'cape.png' : 'skin.png'
 	uploadModel.value = 'classic'
 	uploadError.value = null
+	uploadModalOpen.value = true
 	uploadModal.value?.show()
 }
 
@@ -588,6 +590,17 @@ async function openUploadFileBrowser() {
 		return
 	}
 	if (!path) return
+	await loadTextureFromPath(path)
+}
+
+/** Reads a picked or dropped file and runs it through the same checks and preview. */
+async function loadTextureFromPath(path: string) {
+	const filename = path.split(/[\\/]/).pop() || ''
+	if (!filename.toLowerCase().endsWith('.png')) {
+		uploadDataUrl.value = null
+		reportUploadError(formatMessage(messages.notPng))
+		return
+	}
 	let bytes: Uint8Array
 	try {
 		bytes = await get_dragged_skin_data(path)
@@ -598,8 +611,20 @@ async function openUploadFileBrowser() {
 		)
 		return
 	}
-	await prepareUpload(bytes, path.split(/[\\/]/).pop() || '')
+	await prepareUpload(bytes, filename)
 }
+
+/**
+ * Takes a file dropped onto the Skins page. It opens this wardrobe's upload
+ * dialog (cape upload when the Capes tab is showing) instead of the local
+ * skin editor, so the file is uploaded to the domain.
+ */
+async function acceptDroppedFile(path: string) {
+	if (!uploadModalOpen.value) openUploadModal(activeTab.value === 'capes' ? 'cape' : 'skin')
+	await loadTextureFromPath(path)
+}
+
+defineExpose({ acceptDroppedFile })
 
 async function prepareUpload(bytes: Uint8Array, filename: string) {
 	uploadDataUrl.value = null
@@ -972,6 +997,7 @@ const tabLinks = computed(() => [
 
 			<NewModal
 				ref="uploadModal"
+				:on-hide="() => (uploadModalOpen = false)"
 				:header="
 					uploadKind === 'cape'
 						? formatMessage(messages.uploadCapeTitle)

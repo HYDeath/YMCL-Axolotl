@@ -348,6 +348,7 @@ const isSkinManagementReadOnly = computed(
 )
 const ymclStore = useYmclStore()
 const domainWardrobe = ref<YmclSkinDomainMatch | null>(null)
+const domainWardrobeView = useTemplateRef<InstanceType<typeof DomainWardrobe>>('domainWardrobeView')
 
 /** The domain wardrobe shows only while its owning domain is the active one:
  * domain data must never leak into the personal domain (or another domain).
@@ -960,11 +961,15 @@ async function setupNativeDropHandler() {
 			(event: { payload: DragDropEvent }) => {
 				const payload = event.payload
 				if (payload.type !== 'drop') return
+				const paths = (payload.paths as string[]) ?? []
+				const pngPath = paths.find((p: string) => p.toLowerCase().endsWith('.png'))
+				if (domainWardrobe.value) {
+					// Domain accounts upload to the domain wardrobe, never the local skin editor.
+					const target = pngPath ?? paths[0]
+					if (target) void domainWardrobeView.value?.acceptDroppedFile(target)
+					return
+				}
 				if (isSkinManagementReadOnly.value) return
-
-				const pngPath = (payload.paths as string[]).find((p: string) =>
-					p.toLowerCase().endsWith('.png'),
-				)
 				if (!pngPath) return
 
 				readDroppedSkinFile(pngPath)
@@ -1140,6 +1145,7 @@ await loadSkins()
 
 	<DomainWardrobe
 		v-if="currentUser && domainWardrobe"
+		ref="domainWardrobeView"
 		data-onboarding-id="skins-page"
 		:domain-id="domainWardrobe.domain_id"
 		:domain-name="domainWardrobe.domain_name"
