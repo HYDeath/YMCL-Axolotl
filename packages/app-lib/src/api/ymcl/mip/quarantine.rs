@@ -31,7 +31,11 @@ pub struct QuarantinedMod {
 pub struct QuarantineReport {
     pub quarantined: Vec<QuarantinedMod>,
     /// Same mod id and identical bytes to the pack file, but at another path:
-    /// left in place (user rule: same hash → skip), reported only.
+    /// deleted (user rule: the pack file wins, nothing is lost, no quarantine).
+    pub removed_identical: Vec<String>,
+    /// Identical copies left in place because the pack file was not verified at
+    /// that moment (missing or its hash differed from the manifest), or the
+    /// delete failed.
     pub identical: Vec<String>,
     /// Conflicting jars that could not be moved (e.g. locked by a running game).
     pub failed: Vec<String>,
@@ -39,7 +43,10 @@ pub struct QuarantineReport {
 
 impl QuarantineReport {
     pub fn is_empty(&self) -> bool {
-        self.quarantined.is_empty() && self.identical.is_empty() && self.failed.is_empty()
+        self.quarantined.is_empty()
+            && self.removed_identical.is_empty()
+            && self.identical.is_empty()
+            && self.failed.is_empty()
     }
 
     /// One-line player notice (Chinese UI), `None` when nothing happened.
@@ -52,9 +59,16 @@ impl QuarantineReport {
                 join_names(self.quarantined.iter().map(|item| item.path.as_str()))
             ));
         }
+        if !self.removed_identical.is_empty() {
+            parts.push(format!(
+                "已删除 {} 个与整合包文件内容完全相同的重复模组（保留整合包内的文件）：{}",
+                self.removed_identical.len(),
+                join_names(self.removed_identical.iter().map(String::as_str))
+            ));
+        }
         if !self.identical.is_empty() {
             parts.push(format!(
-                "以下模组与整合包文件内容相同但文件名不同，未作处理，如游戏提示模组重复请手动删除：{}",
+                "以下模组与整合包文件内容相同但文件名不同，整合包文件暂未校验通过，未作处理：{}",
                 join_names(self.identical.iter().map(String::as_str))
             ));
         }
@@ -144,10 +158,30 @@ pub fn quarantine_conflicting_mods(
             continue;
         };
         if sha512_hex(&bytes) == *pack_sha {
-            tracing::warn!(
-                "Mod {relative} duplicates pack file {pack_path} byte-for-byte (mod id {id}); left in place"
-            );
-            report.identical.push(relative);
+            drop(bytes);
+            // The pack file must be present and match the manifest right now;
+            // otherwise the player's copy may be the only good one: keep it.
+            let pack_ok = std::fs::read(instance_dir.join(pack_path.as_str()))
+                .is_ok_and(|pack_bytes| sha512_hex(&pack_bytes) == *pack_sha);
+            if !pack_ok {
+                tracing::warn!(
+                    "Mod {relative} duplicates pack file {pack_path} (mod id {id}) but the pack file is missing or fails verification; left in place"
+                );
+                report.identical.push(relative);
+                continue;
+            }
+            match std::fs::remove_file(&source) {
+                Ok(()) => {
+                    tracing::warn!(
+                        "Deleted {relative}: byte-identical duplicate of pack file {pack_path} (mod id {id})"
+                    );
+                    report.removed_identical.push(relative);
+                }
+                Err(error) => {
+                    tracing::warn!("Could not delete identical duplicate {relative} (mod id {id}): {error}");
+                    report.failed.push(relative);
+                }
+            }
             continue;
         }
         drop(bytes);
@@ -312,7 +346,7 @@ mod tests {
     }
 
     #[test]
-    fn identical_copy_is_skipped_and_reported() {
+    fn identical_copy_is_deleted_and_pack_file_kept() {
         let dir = tempfile::tempdir().unwrap();
         let ours = neoforge_jar("ours", "1.1");
         write(dir.path(), "mods/ours.jar", &ours);
@@ -320,10 +354,41 @@ mod tests {
 
         let report = quarantine_conflicting_mods(dir.path(), &managed(&[("mods/ours.jar", &ours)]), "t").unwrap();
 
-        assert!(report.quarantined.is_empty());
-        assert_eq!(report.identical, vec!["mods/ours-copy.jar".to_string()]);
-        assert!(dir.path().join("mods/ours-copy.jar").exists());
+        assert!(report.quarantined.is_empty() && report.identical.is_empty() && report.failed.is_empty());
+        assert_eq!(report.removed_identical, vec!["mods/ours-copy.jar".to_string()]);
+        assert!(!dir.path().join("mods/ours-copy.jar").exists());
+        assert_eq!(std::fs::read(dir.path().join("mods/ours.jar")).unwrap(), ours);
         assert!(!dir.path().join("mods").join(QUARANTINE_DIR_NAME).exists());
+        assert!(report.notice().unwrap().contains("ours-copy.jar"));
+    }
+
+    #[test]
+    fn identical_copy_is_kept_when_pack_file_fails_verification() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours = neoforge_jar("ours", "1.1");
+        let damaged = neoforge_jar("ours", "1.1-damaged");
+        // On disk the pack path holds bytes that do not match the manifest,
+        // while the player's copy is exactly the manifest's file.
+        write(dir.path(), "mods/ours.jar", &damaged);
+        write(dir.path(), "mods/ours-copy.jar", &ours);
+
+        let report = quarantine_conflicting_mods(dir.path(), &managed(&[("mods/ours.jar", &ours)]), "t").unwrap();
+
+        assert!(report.removed_identical.is_empty() && report.quarantined.is_empty());
+        assert_eq!(report.identical, vec!["mods/ours-copy.jar".to_string()]);
+        assert_eq!(std::fs::read(dir.path().join("mods/ours-copy.jar")).unwrap(), ours);
+    }
+
+    #[test]
+    fn identical_copy_is_kept_when_pack_file_is_missing() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours = neoforge_jar("ours", "1.1");
+        write(dir.path(), "mods/ours-copy.jar", &ours);
+
+        let report = quarantine_conflicting_mods(dir.path(), &managed(&[("mods/ours.jar", &ours)]), "t").unwrap();
+
+        assert!(report.is_empty());
+        assert!(dir.path().join("mods/ours-copy.jar").exists());
     }
 
     #[test]
