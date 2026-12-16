@@ -199,7 +199,13 @@ pub fn compute_publish_diff(
             None => {
                 let moved_elsewhere =
                     local_hash_set.contains(base_file.sha512.as_str());
-                if !moved_elsewhere {
+                // 管理员本机没勾的可选组件文件本来就不在本地，不算删除
+                // （可选组件缺陷 4）。要删可选文件先勾上该组件再删。
+                let unselected_optional =
+                    base_file.feature.as_ref().is_some_and(|feature| {
+                        !base.selected_features.contains(feature)
+                    });
+                if !moved_elsewhere && !unselected_optional {
                     diff.deleted.push(path.clone());
                 }
             }
@@ -357,6 +363,9 @@ async fn resolve_server_base(
         pack_id: manifest.pack_id.clone(),
         version: target_version,
         channel: manifest.channel.clone(),
+        // 管理员本机的组件勾选：compute_publish_diff 据此跳过没勾的可选文件。
+        selected_features: pack_state.selected_features.clone(),
+        declared_features: pack_state.declared_features.clone(),
         ..MipPackState::default()
     };
     for file in &manifest.files {
@@ -1477,6 +1486,25 @@ mod tests {
         assert_eq!(diff.moved.len(), 1);
         assert_eq!(diff.moved[0].path, "mods/renamed-new.jar");
         assert_eq!(diff.moved[0].from.as_deref(), Some("mods/renamed-old.jar"));
+    }
+
+    #[test]
+    fn unselected_optional_files_missing_locally_are_not_deleted() {
+        let mut base = state_with(&[
+            ("mods/core.jar", "h-core"),
+            ("shaderpacks/a.zip", "h-shader"),
+            ("mods/minimap.jar", "h-map"),
+        ]);
+        base.files.get_mut("shaderpacks/a.zip").unwrap().feature =
+            Some("shaders".into());
+        base.files.get_mut("mods/minimap.jar").unwrap().feature =
+            Some("minimap".into());
+        base.selected_features = vec!["minimap".into()];
+        // 本机只装了 core：没勾的 shaders 缺失不算删除，勾了的 minimap 缺失才算
+        let local = local(&[("mods/core.jar", "h-core")]);
+        let diff =
+            compute_publish_diff(&base, &local, &PublishExclusions::default());
+        assert_eq!(diff.deleted, vec!["mods/minimap.jar"]);
     }
 
     #[test]

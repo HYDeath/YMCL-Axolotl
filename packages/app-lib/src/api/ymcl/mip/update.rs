@@ -206,11 +206,22 @@ pub(crate) fn candidate_object_urls(
             .as_deref()
             .is_some_and(|url| url.contains("/mip/objects/"));
     if looks_like_mip_object && let Some(base) = mip_base {
-        urls.push(format!(
-            "{}/objects/{}",
-            base.trim_end_matches('/'),
-            entry.sha512
-        ));
+        let mut url =
+            format!("{}/objects/{}", base.trim_end_matches('/'), entry.sha512);
+        // 自研文件登录后才能下载：适配器给网关地址附 ?ticket=（下载器不带
+        // 域会话）。通告面的地址也要带上，否则第一次请求必然 401。
+        if let Some(query) = source
+            .url
+            .as_deref()
+            .filter(|url| url.contains("/mip/objects/"))
+            .and_then(|url| url.split_once('?'))
+            .map(|(_, query)| query)
+            .filter(|query| !query.is_empty())
+        {
+            url.push('?');
+            url.push_str(query);
+        }
+        urls.push(url);
     }
     if let Some(url) = &source.url
         && !urls.iter().any(|existing| existing == url)
@@ -1666,6 +1677,30 @@ mod tests {
                 "http://localhost:9002/api/plugins/ymcl-adapter/mip/objects/abc123"
                     .to_string(),
                 "http://localhost:9002/mip/objects/abc123".to_string(),
+            ]
+        );
+    }
+
+    #[test]
+    fn gateway_ticket_is_carried_to_the_advertised_mip_base() {
+        let entry = entry("abc123");
+        let source = MipSource {
+            source_type: "cas".to_string(),
+            url: Some(
+                "http://localhost:9002/api/plugins/ymcl-adapter/mip/objects/abc123?ticket=t0k"
+                    .to_string(),
+            ),
+        };
+        let urls = candidate_object_urls(
+            &source,
+            &entry,
+            Some("http://localhost:9002/api/plugins/ymcl-adapter/mip"),
+        );
+        assert_eq!(
+            urls,
+            vec![
+                "http://localhost:9002/api/plugins/ymcl-adapter/mip/objects/abc123?ticket=t0k"
+                    .to_string()
             ]
         );
     }

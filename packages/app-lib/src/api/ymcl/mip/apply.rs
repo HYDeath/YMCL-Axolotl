@@ -541,11 +541,47 @@ fn build_new_state(
             files.remove(from);
         }
     }
+    // 只并入本版本新声明的默认组件（可选组件缺陷 2）：玩家关掉的默认组件
+    // 更新后不再回来。与 diff.rs 的 new_default_features 同一口径——旧状态
+    // 没有 declared_features 时分不清，什么都不假设。
     let mut selected_features = base.selected_features.clone();
-    for feature in &target.features {
-        if feature.default && !selected_features.contains(&feature.id) {
-            selected_features.push(feature.id.clone());
+    if let Some(declared) = &base.declared_features {
+        for feature in &target.features {
+            if feature.default
+                && !declared.contains(&feature.id)
+                && !selected_features.contains(&feature.id)
+            {
+                selected_features.push(feature.id.clone());
+            }
         }
+    }
+    // 内容没变、归属变了的文件（必装改可选、换组件）不在变更计划里：同步
+    // feature/policy；玩家本来就有这个文件，视为选中它的新组件（缺陷 5），
+    // 否则界面显示未选、关也关不掉。
+    for entry in &target.files {
+        if is_skipped(skipped, &entry.path) {
+            continue;
+        }
+        let Some(current) = files.get_mut(&entry.path) else {
+            continue;
+        };
+        if current.sha512 != entry.sha512 {
+            continue;
+        }
+        if current.feature != entry.feature {
+            if let Some(feature) = &entry.feature
+                && !selected_features.contains(feature)
+                && !conflicts_with_selection(
+                    target,
+                    feature,
+                    &selected_features,
+                )
+            {
+                selected_features.push(feature.clone());
+            }
+            current.feature = entry.feature.clone();
+        }
+        current.policy = entry.policy.clone();
     }
     MipPackState {
         pack_id: target.pack_id.clone(),
@@ -574,6 +610,22 @@ fn build_new_state(
             .and_then(|game| game.java.as_ref())
             .and_then(MipJavaConstraint::from_manifest_value),
     }
+}
+
+fn conflicts_with_selection(
+    target: &MipManifest,
+    feature: &str,
+    selected: &[String],
+) -> bool {
+    target.features.iter().any(|declared| {
+        (declared.id == feature
+            && declared
+                .conflicts
+                .iter()
+                .any(|other| selected.contains(other)))
+            || (selected.contains(&declared.id)
+                && declared.conflicts.iter().any(|other| other == feature))
+    })
 }
 
 #[cfg(test)]
@@ -668,6 +720,92 @@ mod tests {
             policy: "managed".to_string(),
             feature: None,
         }
+    }
+
+    fn feature(
+        id: &str,
+        default: bool,
+        conflicts: &[&str],
+    ) -> super::super::manifest::MipFeature {
+        super::super::manifest::MipFeature {
+            id: id.to_string(),
+            name: None,
+            default,
+            conflicts: conflicts.iter().map(|id| (*id).to_string()).collect(),
+        }
+    }
+
+    fn with_feature(mut file: MipFileEntry, feature: &str) -> MipFileEntry {
+        file.feature = Some(feature.to_string());
+        file
+    }
+
+    #[test]
+    fn deselected_default_feature_stays_off_but_new_defaults_are_opted_in() {
+        let mut base = MipPackState {
+            selected_features: Vec::new(),
+            declared_features: Some(vec!["shaders".to_string()]),
+            ..MipPackState::default()
+        };
+        base.files
+            .insert("mods/a.jar".to_string(), state_file_from(b"a"));
+        let mut target = manifest("2", vec![entry("mods/a.jar", &hash(b"a"))]);
+        target.features =
+            vec![feature("shaders", true, &[]), feature("sodium", true, &[])];
+        let local = HashMap::from([("mods/a.jar".to_string(), hash(b"a"))]);
+        let (plan, entries) = plan_for(&base, &target, &local);
+        let state = build_new_state(&base, &target, &plan, &entries, &[]);
+        assert_eq!(state.selected_features, vec!["sodium".to_string()]);
+
+        // 旧状态（无 declared_features）不假设任何默认项
+        base.declared_features = None;
+        let state = build_new_state(&base, &target, &plan, &entries, &[]);
+        assert!(state.selected_features.is_empty());
+    }
+
+    #[test]
+    fn required_file_turned_optional_keeps_the_player_copy_selected() {
+        let mut base = MipPackState {
+            declared_features: Some(vec!["minimap".to_string()]),
+            selected_features: vec!["minimap".to_string()],
+            ..MipPackState::default()
+        };
+        base.files
+            .insert("mods/map.jar".to_string(), state_file_from(b"map"));
+        base.files
+            .insert("mods/opt.jar".to_string(), state_file_from(b"opt"));
+        let mut target = manifest(
+            "2",
+            vec![
+                with_feature(entry("mods/map.jar", &hash(b"map")), "extras"),
+                with_feature(entry("mods/opt.jar", &hash(b"opt")), "shaders"),
+            ],
+        );
+        target.features = vec![
+            feature("extras", false, &[]),
+            feature("shaders", false, &["minimap"]),
+            feature("minimap", false, &[]),
+        ];
+        let local = HashMap::from([
+            ("mods/map.jar".to_string(), hash(b"map")),
+            ("mods/opt.jar".to_string(), hash(b"opt")),
+        ]);
+        let (plan, entries) = plan_for(&base, &target, &local);
+        assert!(plan.changes.is_empty(), "same hash: nothing to download");
+        let state = build_new_state(&base, &target, &plan, &entries, &[]);
+        assert_eq!(
+            state.files["mods/map.jar"].feature.as_deref(),
+            Some("extras")
+        );
+        assert_eq!(
+            state.files["mods/opt.jar"].feature.as_deref(),
+            Some("shaders")
+        );
+        // extras 记为已选；shaders 与已选的 minimap 互斥，不自动选上
+        assert_eq!(
+            state.selected_features,
+            vec!["minimap".to_string(), "extras".to_string()]
+        );
     }
 
     #[tokio::test]

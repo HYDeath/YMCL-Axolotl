@@ -137,17 +137,17 @@ fn mrpack_url(
     version: &str,
     features: &[String],
 ) -> String {
-    let mut url =
-        format!("{mip_base}/api/packs/{pack_id}/versions/{version}/mrpack");
-    if !features.is_empty() {
-        let features = features
-            .iter()
-            .map(|id| urlencoding::encode(id).into_owned())
-            .collect::<Vec<_>>()
-            .join(",");
-        url.push_str(&format!("?features={features}"));
-    }
-    url
+    // 总是带 features（空值 = 一个组件都不要）：新适配器以它为准，取消
+    // 勾选的默认组件才不会被装上（可选组件缺陷 1）。旧适配器对空值和
+    // 省略一视同仁，行为不变。
+    let features = features
+        .iter()
+        .map(|id| urlencoding::encode(id).into_owned())
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        "{mip_base}/api/packs/{pack_id}/versions/{version}/mrpack?features={features}"
+    )
 }
 
 impl MrpackSource for DomainMrpackSource<'_> {
@@ -434,6 +434,32 @@ pub async fn download_pack_mrpack(
     })
 }
 
+/// True when every manifest file of `feature` is on disk with the manifest's
+/// sha512 (and the feature owns at least one file).
+async fn feature_installed(
+    instance_dir: &std::path::Path,
+    manifest: &MipManifest,
+    feature: &str,
+) -> bool {
+    let mut owned = manifest
+        .files
+        .iter()
+        .filter(|file| file.feature.as_deref() == Some(feature))
+        .peekable();
+    if owned.peek().is_none() {
+        return false;
+    }
+    for file in owned {
+        match tokio::fs::read(instance_dir.join(&file.path)).await {
+            Ok(bytes)
+                if super::apply::sha512_hex(&bytes)
+                    .eq_ignore_ascii_case(&file.sha512) => {}
+            _ => return false,
+        }
+    }
+    true
+}
+
 /// WF-4 first-install step 2: records the instance as MIP-managed after the
 /// built-in mrpack importer has materialized the archive. State files come
 /// from the domain manifest (the source of truth, covering CDN-referenced
@@ -487,11 +513,15 @@ pub async fn adopt_pack_state(
         .collect();
     validate_feature_selection(&manifest, &selected)?;
 
-    // 勾选 = 显式选择 ∪ default（WF-4 默认值），与服务端合成 mrpack 的
-    // 安装集口径一致。
+    // 勾选以玩家的选择为准（可选组件缺陷 1）。旧适配器仍会把默认组件并进
+    // mrpack：那样的话它们的文件已经在磁盘上，按"文件齐全且摘要一致"
+    // 记为已选，状态与磁盘一致，之后也能正常关掉。
     let mut final_selection = selected;
     for feature in &manifest.features {
-        if feature.default && !final_selection.contains(&feature.id) {
+        if feature.default
+            && !final_selection.contains(&feature.id)
+            && feature_installed(&instance_dir, &manifest, &feature.id).await
+        {
             final_selection.push(feature.id.clone());
         }
     }
@@ -881,6 +911,47 @@ mod tests {
             source.seen.into_inner().unwrap(),
             vec![vec!["old-feature".to_string()]]
         );
+    }
+
+    #[test]
+    fn mrpack_url_always_carries_the_selection() {
+        assert_eq!(
+            mrpack_url("https://d/mip", "pack", "1", &[]),
+            "https://d/mip/api/packs/pack/versions/1/mrpack?features="
+        );
+        assert_eq!(
+            mrpack_url(
+                "https://d/mip",
+                "pack",
+                "1",
+                &["a b".to_string(), "c".to_string()]
+            ),
+            "https://d/mip/api/packs/pack/versions/1/mrpack?features=a%20b,c"
+        );
+    }
+
+    #[tokio::test]
+    async fn default_feature_counts_as_installed_only_when_its_files_are_on_disk()
+     {
+        let dir = tempfile::tempdir().unwrap();
+        let mut target = manifest("1", None);
+        let shader = b"shader-bytes";
+        target.files.push(super::super::manifest::MipFileEntry {
+            path: "shaderpacks/a.zip".to_string(),
+            sha512: super::super::apply::sha512_hex(shader),
+            size: None,
+            policy: "managed".to_string(),
+            feature: Some("shaders".to_string()),
+            moved_from: None,
+            sources: Vec::new(),
+        });
+        assert!(!feature_installed(dir.path(), &target, "shaders").await);
+        assert!(!feature_installed(dir.path(), &target, "no-files").await);
+        std::fs::create_dir_all(dir.path().join("shaderpacks")).unwrap();
+        std::fs::write(dir.path().join("shaderpacks/a.zip"), b"other").unwrap();
+        assert!(!feature_installed(dir.path(), &target, "shaders").await);
+        std::fs::write(dir.path().join("shaderpacks/a.zip"), shader).unwrap();
+        assert!(feature_installed(dir.path(), &target, "shaders").await);
     }
 
     #[test]
