@@ -178,6 +178,82 @@ pub(crate) async fn fetch_json(
 pub struct HttpFetcher<'a> {
     state: &'a State,
     mip_base: Option<&'a str>,
+    /// Manifest of the version being applied; re-requested (with the domain
+    /// session) to obtain fresh download tickets when they expire mid-update.
+    manifest_url: Option<String>,
+    refresh: TicketRefresh,
+}
+
+/// Upper bound on manifest re-requests during one apply. Tickets live 15
+/// minutes, so this covers about two hours of downloading; past that the
+/// verified-object cache lets the next attempt resume.
+pub(crate) const MAX_TICKET_REFRESHES: u32 = 8;
+
+/// Fresh sources (keyed by sha512) from the latest manifest re-request.
+#[derive(Default)]
+pub(crate) struct TicketRefresh {
+    fresh: tokio::sync::Mutex<Option<HashMap<String, Vec<super::manifest::MipSource>>>>,
+    used: std::sync::atomic::AtomicU32,
+}
+
+fn carries_ticket(sources: &[super::manifest::MipSource]) -> bool {
+    sources
+        .iter()
+        .any(|source| source.url.as_deref().is_some_and(|url| url.contains("ticket=")))
+}
+
+/// Download one entry; when every source fails and the sources carry a
+/// login ticket (likely expired), re-request the manifest once for this
+/// entry and retry with its fresh sources. Later entries reuse the refreshed
+/// sources directly. Bounded by [`MAX_TICKET_REFRESHES`] per apply.
+pub(crate) async fn fetch_with_ticket_refresh<A, AF, R, RF>(
+    entry: &MipFileEntry,
+    refresh: &TicketRefresh,
+    attempt: A,
+    refetch_manifest: R,
+) -> crate::Result<Vec<u8>>
+where
+    A: Fn(Vec<super::manifest::MipSource>) -> AF,
+    AF: std::future::Future<Output = crate::Result<Vec<u8>>>,
+    R: Fn() -> RF,
+    RF: std::future::Future<Output = crate::Result<MipManifest>>,
+{
+    let key = entry.sha512.to_ascii_lowercase();
+    let sources = refresh
+        .fresh
+        .lock()
+        .await
+        .as_ref()
+        .and_then(|fresh| fresh.get(&key).cloned())
+        .unwrap_or_else(|| entry.sources.clone());
+    let error = match attempt(sources.clone()).await {
+        Ok(bytes) => return Ok(bytes),
+        Err(error) => error,
+    };
+    if !carries_ticket(&sources)
+        || refresh.used.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= MAX_TICKET_REFRESHES
+    {
+        return Err(error);
+    }
+    tracing::info!("Download of {} failed with a ticketed source; refreshing tickets", entry.path);
+    let manifest = match refetch_manifest().await {
+        Ok(manifest) => manifest,
+        Err(refresh_error) => {
+            tracing::warn!("Ticket refresh failed for {}: {refresh_error}", entry.path);
+            return Err(error);
+        }
+    };
+    let fresh: HashMap<String, Vec<super::manifest::MipSource>> = manifest
+        .files
+        .iter()
+        .map(|file| (file.sha512.to_ascii_lowercase(), file.sources.clone()))
+        .collect();
+    let retry = fresh.get(&key).cloned();
+    *refresh.fresh.lock().await = Some(fresh);
+    match retry {
+        Some(sources) => attempt(sources).await,
+        None => Err(error),
+    }
 }
 
 /// SPA / error pages must never count as a successful object download: some
@@ -231,11 +307,41 @@ pub(crate) fn candidate_object_urls(
     urls
 }
 
+impl<'a> HttpFetcher<'a> {
+    pub(crate) fn new(state: &'a State, mip_base: Option<&'a str>, manifest_url: Option<String>) -> Self {
+        Self { state, mip_base, manifest_url, refresh: TicketRefresh::default() }
+    }
+
+    async fn refetch_manifest(&self) -> crate::Result<MipManifest> {
+        let Some(url) = self.manifest_url.as_deref() else {
+            return Err(crate::ErrorKind::OtherError("no manifest URL to refresh tickets".into()).into());
+        };
+        let value = fetch_json(self.state, url).await?;
+        Ok(serde_json::from_value(value)?)
+    }
+}
+
 #[async_trait]
 impl ObjectFetcher for HttpFetcher<'_> {
     async fn fetch(&self, entry: &MipFileEntry) -> crate::Result<Vec<u8>> {
+        fetch_with_ticket_refresh(
+            entry,
+            &self.refresh,
+            |sources| async move { self.fetch_from_sources(entry, &sources).await },
+            || self.refetch_manifest(),
+        )
+        .await
+    }
+}
+
+impl HttpFetcher<'_> {
+    async fn fetch_from_sources(
+        &self,
+        entry: &MipFileEntry,
+        sources: &[super::manifest::MipSource],
+    ) -> crate::Result<Vec<u8>> {
         let mut last_error: Option<crate::Error> = None;
-        for source in &entry.sources {
+        for source in sources {
             for url in candidate_object_urls(source, entry, self.mip_base) {
                 match fetch_advanced(
                     Method::GET,
@@ -741,10 +847,11 @@ async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<
         .iter()
         .map(|file| (file.path.clone(), file.clone()))
         .collect();
-    let fetcher = HttpFetcher {
-        state: &state,
-        mip_base: Some(mip_base.as_str()),
-    };
+    let fetcher = HttpFetcher::new(
+        &state,
+        Some(mip_base.as_str()),
+        Some(manifest_url(&mip_base, &pack_id, target_version)),
+    );
     let mut progress = super::apply::ApplyProgress::create(
         instance_id,
         &pack_id,
@@ -1045,10 +1152,13 @@ pub async fn set_features(
     }
 
     let mip_base = resolve_mip_base(&state).await?;
-    let fetcher = HttpFetcher {
-        state: &state,
-        mip_base: mip_base.as_deref(),
-    };
+    let fetcher = HttpFetcher::new(
+        &state,
+        mip_base.as_deref(),
+        mip_base
+            .as_deref()
+            .map(|base| manifest_url(base, &pack_state.pack_id, &target_version)),
+    );
     let mut progress = super::apply::ApplyProgress::create(
         instance_id,
         &pack_state.pack_id,
@@ -1626,6 +1736,106 @@ pub async fn join_preview(
 
 #[cfg(test)]
 mod tests {
+
+    mod ticket_refresh {
+        use super::super::*;
+        use crate::api::ymcl::mip::manifest::{MipFileEntry, MipManifest, MipSource};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        fn ticketed(ticket: &str) -> Vec<MipSource> {
+            vec![MipSource {
+                source_type: "cas".into(),
+                url: Some(format!("https://site.test/api/plugins/ymcl-adapter/mip/objects/abc?ticket={ticket}")),
+            }]
+        }
+
+        fn file(sources: Vec<MipSource>) -> MipFileEntry {
+            MipFileEntry {
+                path: "mods/ours.jar".into(),
+                sha512: "ABC".into(),
+                size: None,
+                policy: "managed".into(),
+                feature: None,
+                moved_from: None,
+                sources,
+            }
+        }
+
+        fn manifest_with(sources: Vec<MipSource>) -> MipManifest {
+            MipManifest {
+                format_version: 1,
+                pack_id: "p".into(),
+                version: "2".into(),
+                parent: None,
+                channel: None,
+                game: None,
+                features: Vec::new(),
+                files: vec![file(sources)],
+            }
+        }
+
+        fn only_fresh_ticket(sources: &[MipSource]) -> crate::Result<Vec<u8>> {
+            if sources[0].url.as_deref().unwrap().ends_with("ticket=new") {
+                Ok(b"bytes".to_vec())
+            } else {
+                Err(crate::ErrorKind::OtherError("401".into()).into())
+            }
+        }
+
+        #[tokio::test]
+        async fn expired_ticket_is_refreshed_once_and_reused_for_later_files() {
+            let refresh = TicketRefresh::default();
+            let refetches = AtomicUsize::new(0);
+            let entry = file(ticketed("old"));
+            for _ in 0..3 {
+                let bytes = fetch_with_ticket_refresh(
+                    &entry,
+                    &refresh,
+                    |sources| async move { only_fresh_ticket(&sources) },
+                    || {
+                        refetches.fetch_add(1, Ordering::SeqCst);
+                        async { Ok(manifest_with(ticketed("new"))) }
+                    },
+                )
+                .await
+                .unwrap();
+                assert_eq!(bytes, b"bytes");
+            }
+            assert_eq!(refetches.load(Ordering::SeqCst), 1, "later files reuse the fresh ticket");
+        }
+
+        #[tokio::test]
+        async fn refresh_is_bounded_and_skipped_without_tickets() {
+            let refresh = TicketRefresh::default();
+            let refetches = AtomicUsize::new(0);
+            let entry = file(ticketed("old"));
+            for _ in 0..(MAX_TICKET_REFRESHES + 3) {
+                let result = fetch_with_ticket_refresh(
+                    &entry,
+                    &refresh,
+                    |_sources| async { Err::<Vec<u8>, _>(crate::Error::from(crate::ErrorKind::OtherError("down".into()))) },
+                    || {
+                        refetches.fetch_add(1, Ordering::SeqCst);
+                        async { Ok(manifest_with(ticketed("still-bad"))) }
+                    },
+                )
+                .await;
+                assert!(result.is_err());
+            }
+            assert_eq!(refetches.load(Ordering::SeqCst), MAX_TICKET_REFRESHES as usize);
+
+            let plain = TicketRefresh::default();
+            let public = file(vec![MipSource { source_type: "http".into(), url: Some("https://cdn.test/x.jar".into()) }]);
+            let result = fetch_with_ticket_refresh(
+                &public,
+                &plain,
+                |_sources| async { Err::<Vec<u8>, _>(crate::Error::from(crate::ErrorKind::OtherError("404".into()))) },
+                || async { panic!("public sources never refresh tickets") },
+            )
+            .await;
+            assert!(result.is_err());
+        }
+    }
     use super::*;
     use crate::api::ymcl::mip::manifest::{MipFileEntry, MipSource};
 

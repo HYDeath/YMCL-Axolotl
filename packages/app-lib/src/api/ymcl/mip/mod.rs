@@ -7,5 +7,6 @@ pub mod first_install;
 pub mod manifest;
 pub mod mirrors;
 pub mod publish;
+pub mod quarantine;
 pub mod state;
 pub mod update;

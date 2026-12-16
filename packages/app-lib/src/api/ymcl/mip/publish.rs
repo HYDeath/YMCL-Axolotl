@@ -424,6 +424,7 @@ const PUBLISH_EXCLUDED_TOP_LEVEL: &[&str] = &[
     "screenshots",
     ".pack-staging",
     ".pack-backup",
+    ".pack-objects",
     ".cache",
     ".mixin.out",
     ".fabric",
@@ -449,6 +450,9 @@ const EXCLUDED_PUBLISH_EXTENSIONS: &[&str] = &["log", "replay"];
 
 /// Paths that never enter a published pack, regardless of install location.
 pub(crate) fn is_excluded_from_publish(path: &str) -> bool {
+    if path.split('/').any(|part| part == super::quarantine::QUARANTINE_DIR_NAME) {
+        return true;
+    }
     if path == state::STATE_FILE_NAME
         || path == state::HASH_CACHE_FILE_NAME
         || PUBLISH_EXCLUDED_ROOT_FILES.contains(&path)

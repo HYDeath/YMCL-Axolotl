@@ -539,6 +539,10 @@ async fn ensure_no_active_backups() -> Result<(), String> {
     {
         return Err("Wait for backup operations to finish before closing or restarting the launcher".into());
     }
+    // 整合包更新提交到一半退出会让 mods/ 新旧并存（用其他启动器打开即崩溃）。
+    if theseus::ymcl::mip::apply::pack_update_in_progress() {
+        return Err("整合包正在更新，请等更新完成后再关闭或重启启动器".into());
+    }
     Ok(())
 }
 

@@ -20,6 +20,34 @@ use super::state::{MipJavaConstraint, MipPackState};
 pub const STAGING_DIR_NAME: &str = ".pack-staging";
 pub const BACKUP_DIR_NAME: &str = ".pack-backup";
 pub const PACK_NEW_SUFFIX: &str = ".pack-new";
+/// Verified objects kept across failed apply attempts (`<sha512>` files), so
+/// a slow update that fails midway (e.g. an expired download ticket) resumes
+/// instead of starting from zero. Removed after a successful apply. Pack
+/// paths can never reach it: `sanitize` rejects `.pack-*` path segments.
+pub const OBJECT_CACHE_DIR_NAME: &str = ".pack-objects";
+
+static APPLYING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// True while any pack apply (download, backup or commit) is running. The
+/// launcher refuses to exit or restart-to-update meanwhile.
+pub fn pack_update_in_progress() -> bool {
+    APPLYING.load(std::sync::atomic::Ordering::SeqCst) > 0
+}
+
+struct ApplyingGuard;
+
+impl ApplyingGuard {
+    fn enter() -> Self {
+        APPLYING.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for ApplyingGuard {
+    fn drop(&mut self) {
+        APPLYING.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
 
 /// Source of pack objects. Production implementations download over HTTP
 /// (MIP sources, CAS); tests use in-memory maps.
@@ -64,6 +92,8 @@ pub struct ApplyOutcome {
     pub staged_files: usize,
     pub deleted_files: usize,
     pub skipped_files: Vec<SkippedFile>,
+    /// Non-pack jars sharing a mod id with a pack mod, handled after commit.
+    pub quarantine: super::quarantine::QuarantineReport,
 }
 
 /// Per-file progress reporter for the staging download loop, surfaced as a
@@ -174,6 +204,7 @@ where
     F: ObjectFetcher + ?Sized,
 {
     target.validate()?;
+    let _applying = ApplyingGuard::enter();
 
     let staging = instance_dir.join(STAGING_DIR_NAME);
     let backup = instance_dir.join(BACKUP_DIR_NAME);
@@ -217,12 +248,21 @@ where
         return Err(error);
     }
     tokio::fs::remove_dir_all(&staging).await.ok();
+    tokio::fs::remove_dir_all(instance_dir.join(OBJECT_CACHE_DIR_NAME)).await.ok();
+
+    // Only the pack's version of each pack mod may load (user rule).
+    let quarantine = super::quarantine::quarantine_after_pack_change(
+        instance_dir,
+        &new_state.files,
+    )
+    .await;
 
     Ok(ApplyOutcome {
         new_state,
         staged_files: plan.changes.len() - skipped_files.len(),
         deleted_files: plan.deletions.len(),
         skipped_files,
+        quarantine,
     })
 }
 
@@ -242,6 +282,8 @@ where
     F: ObjectFetcher + ?Sized,
 {
     let mut skipped: Vec<SkippedFile> = Vec::new();
+    let cache = instance_dir.join(OBJECT_CACHE_DIR_NAME);
+    let cache = cache.as_path();
     for change in &plan.changes {
         let Some(entry) = entry_by_path.get(&change.path) else {
             return Err(crate::ErrorKind::OtherError(format!(
@@ -274,14 +316,14 @@ where
                     .get(from.as_str())
                     .is_none_or(|base_file| base_file.sha512 != entry.sha512)
                 {
-                    let bytes = fetch_verified(fetcher, entry).await?;
+                    let bytes = fetch_verified(fetcher, entry, cache).await?;
                     tokio::fs::write(&destination, bytes).await?;
                 }
             }
             ChangeAction::SeedIfMissing => {
                 // seed never overwrites: only stage when absent on disk.
                 if !instance_dir.join(sanitize(&change.path)?).exists() {
-                    let bytes = fetch_verified(fetcher, entry).await?;
+                    let bytes = fetch_verified(fetcher, entry, cache).await?;
                     tokio::fs::write(&destination, bytes).await?;
                 }
             }
@@ -291,7 +333,7 @@ where
                 // and skip the sidecar.
                 let local_exists =
                     instance_dir.join(sanitize(&change.path)?).exists();
-                match fetch_verified(fetcher, entry).await {
+                match fetch_verified(fetcher, entry, cache).await {
                     Ok(bytes) => {
                         let theirs = staging.join(sanitize(&format!(
                             "{path}{PACK_NEW_SUFFIX}",
@@ -313,7 +355,7 @@ where
                 }
             }
             ChangeAction::Add | ChangeAction::Replace => {
-                let bytes = fetch_verified(fetcher, entry).await?;
+                let bytes = fetch_verified(fetcher, entry, cache).await?;
                 tokio::fs::write(&destination, bytes).await?;
             }
             // Deletions never appear in plan.changes (they live in
@@ -332,12 +374,35 @@ where
 async fn fetch_verified<F>(
     fetcher: &F,
     entry: &MipFileEntry,
+    cache: &Path,
 ) -> crate::Result<Vec<u8>>
 where
     F: ObjectFetcher + ?Sized,
 {
+    let key = entry.sha512.to_ascii_lowercase();
+    let cacheable = !key.is_empty() && key.chars().all(|c| c.is_ascii_hexdigit());
+    let cached = cache.join(&key);
+    if cacheable && let Ok(bytes) = tokio::fs::read(&cached).await {
+        if verify_payload(&bytes, &entry.sha512, &entry.path).is_ok() {
+            return Ok(bytes);
+        }
+        tokio::fs::remove_file(&cached).await.ok();
+    }
     let bytes = fetcher.fetch(entry).await?;
     verify_payload(&bytes, &entry.sha512, &entry.path)?;
+    if cacheable {
+        // Best effort: a cache write failure only loses resumability.
+        let partial = cache.join(format!("{key}.part"));
+        let stored = async {
+            tokio::fs::create_dir_all(cache).await?;
+            tokio::fs::write(&partial, &bytes).await?;
+            tokio::fs::rename(&partial, &cached).await
+        }
+        .await;
+        if let Err(error) = stored {
+            tracing::debug!("Pack object cache write failed for {}: {error}", entry.path);
+        }
+    }
     Ok(bytes)
 }
 
@@ -1086,6 +1151,86 @@ mod tests {
         assert_eq!(std::fs::read(instance.join("mods/old.jar")).unwrap(), b"old");
         assert!(!instance.join("mods/new.jar").exists());
         assert_eq!(state::load(instance).await.unwrap(), Some(base));
+    }
+
+    #[tokio::test]
+    async fn failed_apply_keeps_verified_objects_and_the_retry_resumes() {
+        let dir = tempfile::tempdir().unwrap();
+        let instance = dir.path();
+        let first = b"first-object".to_vec();
+        let second = b"second-object".to_vec();
+        let base = MipPackState::default();
+        let target = manifest(
+            "2",
+            vec![entry("config/a.txt", &hash(&first)), entry("config/b.txt", &hash(&second))],
+        );
+        let (plan, entries) = plan_for(&base, &target, &HashMap::new());
+
+        // First attempt: the second object fails (e.g. ticket expired).
+        let partial = MemoryFetcher::new(&[(&hash(&first), &first)]);
+        assert!(apply_update(instance, &base, &target, &plan, &entries, &partial, None, None).await.is_err());
+        assert!(!instance.join("config/a.txt").exists(), "nothing committed on failure");
+        assert!(instance.join(OBJECT_CACHE_DIR_NAME).join(hash(&first)).exists(), "verified object kept");
+
+        // Retry: only the missing object is available, the first comes from cache.
+        let rest = MemoryFetcher::new(&[(&hash(&second), &second)]);
+        let outcome = apply_update(instance, &base, &target, &plan, &entries, &rest, None, None).await.unwrap();
+        assert_eq!(outcome.staged_files, 2);
+        assert_eq!(std::fs::read(instance.join("config/a.txt")).unwrap(), first);
+        assert_eq!(std::fs::read(instance.join("config/b.txt")).unwrap(), second);
+        assert!(!instance.join(OBJECT_CACHE_DIR_NAME).exists(), "cache removed after success");
+    }
+
+    #[test]
+    fn exit_guard_reports_an_apply_in_progress_while_held() {
+        // The counter is process-wide and other tests apply concurrently, so
+        // only the held state is asserted deterministically.
+        let guard = ApplyingGuard::enter();
+        assert!(pack_update_in_progress());
+        drop(guard);
+    }
+
+    #[tokio::test]
+    async fn corrupt_cached_object_is_refetched() {
+        let dir = tempfile::tempdir().unwrap();
+        let instance = dir.path();
+        let body = b"real-object".to_vec();
+        write_instance(instance, &format!("{OBJECT_CACHE_DIR_NAME}/{}", hash(&body)), b"tampered").await;
+        let base = MipPackState::default();
+        let target = manifest("2", vec![entry("config/a.txt", &hash(&body))]);
+        let (plan, entries) = plan_for(&base, &target, &HashMap::new());
+        let fetcher = MemoryFetcher::new(&[(&hash(&body), &body)]);
+        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None).await.unwrap();
+        assert_eq!(std::fs::read(instance.join("config/a.txt")).unwrap(), body);
+    }
+
+    #[tokio::test]
+    async fn apply_quarantines_an_older_copy_of_a_pack_mod() {
+        use std::io::Write;
+        fn jar(version: &str) -> Vec<u8> {
+            let mut buffer = std::io::Cursor::new(Vec::new());
+            {
+                let mut zip = zip::ZipWriter::new(&mut buffer);
+                zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
+                write!(zip, r#"{{"schemaVersion":1,"id":"ours","version":"{version}"}}"#).unwrap();
+                zip.finish().unwrap();
+            }
+            buffer.into_inner()
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let instance = dir.path();
+        let old = jar("1.0");
+        let new = jar("1.1");
+        write_instance(instance, "mods/ours-1.0.jar", &old).await; // dropped in by the player
+        let base = MipPackState::default();
+        let target = manifest("2", vec![entry("mods/ours-1.1.jar", &hash(&new))]);
+        let (plan, entries) = plan_for(&base, &target, &HashMap::new());
+        let fetcher = MemoryFetcher::new(&[(&hash(&new), &new)]);
+        let outcome = apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None).await.unwrap();
+        assert_eq!(outcome.quarantine.quarantined.len(), 1);
+        assert!(!instance.join("mods/ours-1.0.jar").exists());
+        assert!(instance.join("mods/ours-1.1.jar").exists());
+        assert!(instance.join(&outcome.quarantine.quarantined[0].moved_to).exists());
     }
 
     #[tokio::test]
