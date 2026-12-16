@@ -90,7 +90,15 @@ const page = ref(1)
 const visibleSources = computed(() =>
 	sources.value.filter((item) => (!selected.value || item.id === selected.value) && states.value[item.id]),
 )
-const loading = computed(() => visibleSources.value.some(({ id }) => states.value[id].loading))
+const refreshing = ref(false)
+const loading = computed(
+	() => refreshing.value || visibleSources.value.some(({ id }) => states.value[id].loading),
+)
+/** Rows are shown only while no earlier content exists; refreshes keep what is on screen. */
+const firstLoad = computed(
+	() =>
+		!refreshing.value && visibleSources.value.some(({ id }) => states.value[id].loading && states.value[id].page === 0),
+)
 const failed = computed(() => visibleSources.value.filter(({ id }) => states.value[id].failed))
 const more = computed(() => visibleSources.value.filter(({ id }) => states.value[id].more))
 const total = computed(() => {
@@ -121,6 +129,32 @@ const items = computed(() => {
 const end = computed(() => page.value * pageSize.value)
 const pageItems = computed(() => items.value.slice(end.value - pageSize.value, end.value))
 
+async function fetchBatch(binding: Source, page: number) {
+	const raw = await invoke<unknown>('plugin:ymcl|ymcl_data_fetch', {
+		providerCode: binding.providerCode,
+		sourceCode: binding.sourceCode,
+		query: new URLSearchParams({ page: String(page), pageSize: String(BATCH_SIZE) }).toString(),
+	})
+	return normalizeYmclEnvelope(
+		raw,
+		store.loginRequired ? [] : (store.manifest?.actions as { allow?: string[] })?.allow ?? [],
+	)
+}
+
+function stateAfter(previous: NormalizedYmclEnvelope['records'], batch: NormalizedYmclEnvelope, page: number) {
+	const records = [...previous, ...batch.records]
+	return {
+		envelope: { ...batch, records },
+		page,
+		more:
+			batch.total == null
+				? batch.records.length >= BATCH_SIZE
+				: batch.records.length > 0 && records.length < batch.total,
+		loading: false,
+		failed: false,
+	}
+}
+
 async function loadPage(binding: Source) {
 	const state = states.value[binding.id]
 	if (!state || state.loading) return
@@ -129,22 +163,9 @@ async function loadPage(binding: Source) {
 	state.loading = true
 	state.failed = false
 	try {
-		const raw = await invoke<unknown>('plugin:ymcl|ymcl_data_fetch', {
-			providerCode: binding.providerCode,
-			sourceCode: binding.sourceCode,
-			query: new URLSearchParams({ page: String(page), pageSize: String(BATCH_SIZE) }).toString(),
-		})
+		const batch = await fetchBatch(binding, page)
 		if (context !== generation) return
-		const batch = normalizeYmclEnvelope(
-			raw,
-			store.loginRequired ? [] : (store.manifest?.actions as { allow?: string[] })?.allow ?? [],
-		)
-		const records = [...state.envelope.records, ...batch.records]
-		state.envelope = { ...batch, records }
-		state.more = batch.total == null
-			? batch.records.length >= BATCH_SIZE
-			: batch.records.length > 0 && records.length < batch.total
-		state.page = page
+		Object.assign(state, stateAfter(state.envelope.records, batch, page))
 	} catch {
 		if (context === generation) {
 			state.failed = true
@@ -155,31 +176,79 @@ async function loadPage(binding: Source) {
 	}
 }
 
-function reload() {
+function emptyState(): SourceState {
+	return { envelope: normalizeYmclEnvelope(null), page: 0, more: true, loading: false, failed: false }
+}
+
+let loadedScope = ''
+const scopeKey = () =>
+	JSON.stringify([store.activeDomainId, store.session?.session.user_id ?? null, store.loginRequired])
+
+/** Clears the panel; only for a different domain, account or source set. */
+function resetAndLoad(scope: string) {
 	generation++
+	refreshing.value = false
 	detail.value?.hide()
 	active.value = null
 	states.value = {}
 	page.value = 1
-	if (!sources.value.some((item) => item.id === selected.value)) selected.value = ''
-	if (store.isPersonal || store.loadingManifest) return
-	for (const binding of sources.value) {
-		states.value[binding.id] = {
-			envelope: normalizeYmclEnvelope(null),
-			page: 0,
-			more: true,
-			loading: false,
-			failed: false,
-		}
-	}
+	loadedScope = scope
+	for (const binding of sources.value) states.value[binding.id] = emptyState()
 	void Promise.allSettled(sources.value.map((binding) => loadPage(binding)))
+}
+
+/**
+ * Re-pulls the first page of every feed in the background and swaps it in
+ * only when it differs, so the panel never blanks while refreshing.
+ */
+async function revalidate() {
+	const context = ++generation
+	refreshing.value = true
+	const bindings = sources.value
+	const results = await Promise.allSettled(bindings.map((binding) => fetchBatch(binding, 1)))
+	if (context !== generation) return
+	refreshing.value = false
+	const next: Record<string, SourceState> = {}
+	bindings.forEach((binding, index) => {
+		const previous = states.value[binding.id]
+		const result = results[index]
+		if (result.status === 'rejected') {
+			next[binding.id] = previous ?? { ...emptyState(), more: false, failed: true }
+			return
+		}
+		const fresh = stateAfter([], result.value, 1)
+		const unchanged =
+			previous &&
+			JSON.stringify(previous.envelope.records.slice(0, fresh.envelope.records.length)) ===
+				JSON.stringify(fresh.envelope.records) &&
+			previous.envelope.total === fresh.envelope.total
+		next[binding.id] = unchanged ? { ...previous, loading: false, failed: false } : fresh
+	})
+	states.value = next
+	if (total.value && page.value > total.value) page.value = total.value
+}
+
+function reload() {
+	if (!sources.value.some((item) => item.id === selected.value)) selected.value = ''
+	if (store.isPersonal) {
+		generation++
+		states.value = {}
+		loadedScope = ''
+		return
+	}
+	if (store.loadingManifest) return
+	const scope = scopeKey()
+	const sameSources = sources.value.every((binding) => states.value[binding.id])
+	const hasContent = Object.values(states.value).some((state) => state.page > 0)
+	if (scope !== loadedScope || !sameSources || !hasContent) resetAndLoad(scope)
+	else void revalidate()
 }
 
 watch(
 	[
 		() => JSON.stringify(sources.value),
 		() => store.activeDomainId,
-		() => store.session,
+		() => store.session?.session.user_id,
 		() => store.dataEpoch,
 		() => store.loginRequired,
 		() => store.loadingManifest,
@@ -252,7 +321,7 @@ function open(record: Record<string, unknown>, binding: Source) {
 			</button>
 		</div>
 		<section ref="list" class="mt-1 grid min-h-0 flex-1 auto-rows-fr" :aria-busy="loading">
-			<p v-if="!pageItems.length && !loading && !failed.length" class="m-0 self-center text-center text-sm text-white/70">
+			<p v-if="!pageItems.length && !firstLoad && !refreshing && !failed.length" class="m-0 self-center text-center text-sm text-white/70">
 				{{ formatMessage(messages.empty) }}
 			</p>
 			<button

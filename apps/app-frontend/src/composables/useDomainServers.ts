@@ -301,7 +301,8 @@ export function useDomainServers() {
 			loading.value = false
 			return
 		}
-		loading.value = true
+		// Refreshes keep the current rows on screen; only the first load shows a placeholder.
+		loading.value = servers.value.length === 0
 		loadError.value = ''
 		try {
 			const rawServers = await invoke<ServerOption[]>('plugin:ymcl|ymcl_mip_servers')

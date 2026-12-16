@@ -15,6 +15,36 @@ use crate::State;
 const HEARTBEAT_TIMEOUT: Duration = Duration::from_secs(45);
 const INITIAL_BACKOFF: Duration = Duration::from_secs(2);
 const MAX_BACKOFF: Duration = Duration::from_secs(120);
+/// A stream that stayed open this long was a real subscription, not a
+/// server that answers 200 and hangs up straight away.
+const HEALTHY_STREAM: Duration = Duration::from_secs(30);
+
+/// Outcome of one finished SSE connection, used to pace the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct StreamOutcome {
+    received_events: bool,
+    lasted: Duration,
+}
+
+impl StreamOutcome {
+    /// True when the connection actually carried a subscription. Only then
+    /// may events have been missed while it was down, and only then is a
+    /// quick reconnect worth it.
+    fn was_healthy(self) -> bool {
+        self.received_events || self.lasted >= HEALTHY_STREAM
+    }
+}
+
+/// Backoff before reconnecting after `outcome`. Servers without a working
+/// event stream (an empty 200 that closes at once) back off exponentially
+/// instead of being re-polled every couple of seconds.
+fn next_backoff(current: Duration, outcome: StreamOutcome) -> Duration {
+    if outcome.was_healthy() {
+        INITIAL_BACKOFF
+    } else {
+        (current * 2).min(MAX_BACKOFF)
+    }
+}
 
 #[derive(Serialize, Clone, Debug)]
 pub struct YmclEvent {
@@ -69,6 +99,7 @@ fn events_url(origin: &str, last_event_id: Option<&str>) -> String {
 pub async fn run_event_loop(app: AppHandle) {
     let mut last_event_id: Option<String> = None;
     let mut backoff = INITIAL_BACKOFF;
+    let mut previous_healthy = false;
 
     loop {
         let Some((origin, token)) = current_session(&app).await else {
@@ -99,19 +130,22 @@ pub async fn run_event_loop(app: AppHandle) {
                 continue;
             }
         };
-        backoff = INITIAL_BACKOFF;
-        // 连接（或重连）成功即通知前端重拉 manifest：yda 重启/重载后，启动器
-        // 缓存的 pages/data_sources 可能已经过期（YAP §6.10 事件只定位不携带）。
-        app.emit(
-            "ymcl://event",
-            &YmclEvent {
-                id: None,
-                event_type: "manifest.updated".to_string(),
-                payload: serde_json::json!({ "reason": "stream.reconnected" }),
-            },
-        )
-        .ok();
+        // 只有上一条连接真的订阅成功过，断线期间才可能漏事件，才需要让前端
+        // 重拉 manifest；空响应立即关闭的服务端不能每次重连都触发整页刷新。
+        if previous_healthy {
+            app.emit(
+                "ymcl://event",
+                &YmclEvent {
+                    id: None,
+                    event_type: "manifest.updated".to_string(),
+                    payload: serde_json::json!({ "reason": "stream.reconnected" }),
+                },
+            )
+            .ok();
+        }
 
+        let connected_at = std::time::Instant::now();
+        let mut received_events = false;
         let mut stream = response.bytes_stream();
         let mut buffer = String::new();
         loop {
@@ -122,6 +156,7 @@ pub async fn run_event_loop(app: AppHandle) {
                         let block = buffer[..boundary].to_string();
                         buffer.drain(..boundary + 2);
                         if let Some(event) = parse_sse_block(&block) {
+                            received_events = true;
                             if let Some(id) = event.id.clone() {
                                 last_event_id = Some(id);
                             }
@@ -148,8 +183,13 @@ pub async fn run_event_loop(app: AppHandle) {
             }
         }
 
+        let outcome = StreamOutcome {
+            received_events,
+            lasted: connected_at.elapsed(),
+        };
+        previous_healthy = outcome.was_healthy();
+        backoff = next_backoff(backoff, outcome);
         tokio::time::sleep(backoff).await;
-        backoff = (backoff * 2).min(MAX_BACKOFF);
     }
 }
 
@@ -175,4 +215,50 @@ pub fn start_event_loop(handle: AppHandle) {
     tauri::async_runtime::spawn(async move {
         run_event_loop(handle).await;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outcome(received_events: bool, secs: u64) -> StreamOutcome {
+        StreamOutcome {
+            received_events,
+            lasted: Duration::from_secs(secs),
+        }
+    }
+
+    #[test]
+    fn empty_stream_that_closes_at_once_backs_off_exponentially() {
+        let mut backoff = INITIAL_BACKOFF;
+        let mut waits = Vec::new();
+        for _ in 0..8 {
+            backoff = next_backoff(backoff, outcome(false, 0));
+            waits.push(backoff.as_secs());
+        }
+        assert_eq!(waits, vec![4, 8, 16, 32, 64, 120, 120, 120]);
+        assert!(!outcome(false, 0).was_healthy());
+    }
+
+    #[test]
+    fn working_stream_reconnects_quickly() {
+        assert_eq!(
+            next_backoff(Duration::from_secs(64), outcome(true, 1)),
+            INITIAL_BACKOFF
+        );
+        assert_eq!(
+            next_backoff(Duration::from_secs(64), outcome(false, 45)),
+            INITIAL_BACKOFF
+        );
+        assert!(outcome(false, 30).was_healthy());
+    }
+
+    #[test]
+    fn parses_sse_block() {
+        let event = parse_sse_block("id: 7\nevent: pack.published\ndata: {}")
+            .expect("block with data");
+        assert_eq!(event.id.as_deref(), Some("7"));
+        assert_eq!(event.event_type, "pack.published");
+        assert!(parse_sse_block(": keep-alive").is_none());
+    }
 }

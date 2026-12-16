@@ -191,7 +191,7 @@ function onRecordClick(record: Record<string, unknown>) {
 async function load() {
 	const binding = source.value
 	if (!binding || ymclStore.isPersonal) return
-	loading.value = true
+	loading.value = rawEnvelope.value == null
 	loadFailed.value = false
 	try {
 		rawEnvelope.value = await invoke<unknown>('plugin:ymcl|ymcl_data_fetch', {
@@ -200,8 +200,7 @@ async function load() {
 			query: null,
 		})
 	} catch {
-		rawEnvelope.value = null
-		loadFailed.value = true
+		loadFailed.value = rawEnvelope.value == null
 	} finally {
 		loading.value = false
 	}

@@ -163,8 +163,16 @@ export const useYmclStore = defineStore('ymclStore', {
 				...new Set([...this.unlockedSimpleModeDomains, ...unlocked]),
 			]
 		},
+		/** Replaces the manifest only when it changed, so background refreshes don't re-render the home page. */
 		setManifest(manifest: YmclManifest | null) {
-			this.manifest = normalizeYmclManifest(manifest)
+			const next = normalizeYmclManifest(manifest)
+			if (JSON.stringify(next) === JSON.stringify(this.manifest)) return
+			this.manifest = next
+		},
+		/** Replaces the session only when it changed; widgets key their reloads on it. */
+		setSessionIfChanged(session: YmclStoredSession | null) {
+			if (JSON.stringify(session) === JSON.stringify(this.session)) return
+			this.session = session
 		},
 		async fetchManifestWithIdentity() {
 			const epoch = this.domainEpoch
@@ -175,7 +183,11 @@ export const useYmclStore = defineStore('ymclStore', {
 			if (!fresh || !this.activeDomain || !isCurrent()) return fresh
 			// The native refresh also writes the current logo and auth policy to SQLite.
 			const state = await ymcl.domainsState().catch(() => null)
-			if (state?.active_domain_id === domainId && isCurrent()) {
+			if (
+				state?.active_domain_id === domainId &&
+				isCurrent() &&
+				JSON.stringify(state.domains) !== JSON.stringify(this.domains)
+			) {
 				this.domains = state.domains
 			}
 			return fresh
@@ -306,10 +318,11 @@ export const useYmclStore = defineStore('ymclStore', {
 				case 'session.context_changed': {
 					const epoch = this.domainEpoch
 					const domainId = this.activeDomainId
-					await this.refreshManifest()
+					await this.refreshManifest({ silent: true })
 					if (domainId !== PERSONAL_DOMAIN_ID && epoch === this.domainEpoch) {
-						const session = await ymcl.session(domainId).catch(() => null)
-						if (epoch === this.domainEpoch) this.session = session
+						// A failed lookup is not a sign-out: session.expired / session.revoked report that.
+						const session = await ymcl.session(domainId).catch(() => undefined)
+						if (session !== undefined && epoch === this.domainEpoch) this.setSessionIfChanged(session)
 					}
 					break
 				}
@@ -333,16 +346,20 @@ export const useYmclStore = defineStore('ymclStore', {
 					break
 			}
 		},
-		async refreshManifest() {
+		/**
+		 * Re-pulls the manifest. A silent refresh (server push) keeps the current
+		 * page on screen and never raises `loadingManifest`.
+		 */
+		async refreshManifest(options: { silent?: boolean } = {}) {
 			const epoch = this.domainEpoch
 			const domainId = this.activeDomainId
-			this.loadingManifest = true
+			if (!options.silent) this.loadingManifest = true
 			try {
 				const next = await this.fetchManifestWithIdentity()
 				if (epoch === this.domainEpoch && domainId === this.activeDomainId)
 					this.setManifest(next ?? this.manifest)
 			} finally {
-				if (epoch === this.domainEpoch) this.loadingManifest = false
+				if (!options.silent && epoch === this.domainEpoch) this.loadingManifest = false
 			}
 		},
 		/**
