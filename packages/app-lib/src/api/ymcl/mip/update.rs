@@ -192,14 +192,19 @@ pub(crate) const MAX_TICKET_REFRESHES: u32 = 8;
 /// Fresh sources (keyed by sha512) from the latest manifest re-request.
 #[derive(Default)]
 pub(crate) struct TicketRefresh {
-    fresh: tokio::sync::Mutex<Option<HashMap<String, Vec<super::manifest::MipSource>>>>,
+    fresh: tokio::sync::Mutex<
+        Option<HashMap<String, Vec<super::manifest::MipSource>>>,
+    >,
     used: std::sync::atomic::AtomicU32,
 }
 
 fn carries_ticket(sources: &[super::manifest::MipSource]) -> bool {
-    sources
-        .iter()
-        .any(|source| source.url.as_deref().is_some_and(|url| url.contains("ticket=")))
+    sources.iter().any(|source| {
+        source
+            .url
+            .as_deref()
+            .is_some_and(|url| url.contains("ticket="))
+    })
 }
 
 /// Download one entry; when every source fails and the sources carry a
@@ -231,15 +236,24 @@ where
         Err(error) => error,
     };
     if !carries_ticket(&sources)
-        || refresh.used.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= MAX_TICKET_REFRESHES
+        || refresh
+            .used
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            >= MAX_TICKET_REFRESHES
     {
         return Err(error);
     }
-    tracing::info!("Download of {} failed with a ticketed source; refreshing tickets", entry.path);
+    tracing::info!(
+        "Download of {} failed with a ticketed source; refreshing tickets",
+        entry.path
+    );
     let manifest = match refetch_manifest().await {
         Ok(manifest) => manifest,
         Err(refresh_error) => {
-            tracing::warn!("Ticket refresh failed for {}: {refresh_error}", entry.path);
+            tracing::warn!(
+                "Ticket refresh failed for {}: {refresh_error}",
+                entry.path
+            );
             return Err(error);
         }
     };
@@ -308,13 +322,25 @@ pub(crate) fn candidate_object_urls(
 }
 
 impl<'a> HttpFetcher<'a> {
-    pub(crate) fn new(state: &'a State, mip_base: Option<&'a str>, manifest_url: Option<String>) -> Self {
-        Self { state, mip_base, manifest_url, refresh: TicketRefresh::default() }
+    pub(crate) fn new(
+        state: &'a State,
+        mip_base: Option<&'a str>,
+        manifest_url: Option<String>,
+    ) -> Self {
+        Self {
+            state,
+            mip_base,
+            manifest_url,
+            refresh: TicketRefresh::default(),
+        }
     }
 
     async fn refetch_manifest(&self) -> crate::Result<MipManifest> {
         let Some(url) = self.manifest_url.as_deref() else {
-            return Err(crate::ErrorKind::OtherError("no manifest URL to refresh tickets".into()).into());
+            return Err(crate::ErrorKind::OtherError(
+                "no manifest URL to refresh tickets".into(),
+            )
+            .into());
         };
         let value = fetch_json(self.state, url).await?;
         Ok(serde_json::from_value(value)?)
@@ -622,10 +648,10 @@ fn hash_pending_files(pending: &[PendingHash]) -> crate::Result<Vec<String>> {
         for worker in workers {
             match worker.join() {
                 Ok(Ok(probe)) => probe,
-        Ok(Err(error)) => {
-            tracing::warn!("MIP probe unavailable: {error}");
-            return Ok(());
-        }
+                Ok(Err(error)) => {
+                    tracing::warn!("MIP probe unavailable: {error}");
+                    return Ok(());
+                }
                 Err(panic) => std::panic::resume_unwind(panic),
             }
         }
@@ -702,10 +728,14 @@ pub fn resolve_target_version<'a>(
     channel: Option<&str>,
     pinned: Option<&str>,
 ) -> Option<&'a str> {
-    versions.iter().find(|entry| {
-        channel.is_none_or(|value| entry.channel.as_deref().unwrap_or("stable") == value)
-            && pinned.is_none_or(|value| entry.version == value)
-    }).map(|entry| entry.version.as_str())
+    versions
+        .iter()
+        .find(|entry| {
+            channel.is_none_or(|value| {
+                entry.channel.as_deref().unwrap_or("stable") == value
+            }) && pinned.is_none_or(|value| entry.version == value)
+        })
+        .map(|entry| entry.version.as_str())
 }
 
 /// A recorded server remains authoritative even if it disappears from the
@@ -717,8 +747,9 @@ fn find_bound_server<'a>(
 ) -> Option<(&'a str, &'a MipPackBinding)> {
     let mut matches = servers.iter().filter_map(|server| {
         let binding = server.binding.as_ref()?;
-        (binding.pack_id == pack_id && server_id.is_none_or(|id| id == server.server_id))
-            .then_some((server.server_id.as_str(), binding))
+        (binding.pack_id == pack_id
+            && server_id.is_none_or(|id| id == server.server_id))
+        .then_some((server.server_id.as_str(), binding))
     });
     let first = matches.next()?;
     matches.next().is_none().then_some(first)
@@ -731,13 +762,17 @@ pub async fn check_instance(
     instance_id: &str,
     apply: bool,
 ) -> crate::Result<YmclUpdateCheck> {
-    let _guard = crate::api::instance::lock_instance_maintenance(instance_id).await;
+    let _guard =
+        crate::api::instance::lock_instance_maintenance(instance_id).await;
     let dir = crate::api::instance::get_full_path(instance_id).await?;
     super::apply::recover(&dir)?;
     check_instance_locked(instance_id, apply).await
 }
 
-async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<YmclUpdateCheck> {
+async fn check_instance_locked(
+    instance_id: &str,
+    apply: bool,
+) -> crate::Result<YmclUpdateCheck> {
     let state = State::get().await?;
     let instance_dir = crate::api::instance::get_full_path(instance_id).await?;
 
@@ -781,7 +816,10 @@ async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<
     let resolved = find_bound_server(
         &servers,
         &pack_id,
-        pack_state.binding.as_ref().map(|binding| binding.server_id.as_str()),
+        pack_state
+            .binding
+            .as_ref()
+            .map(|binding| binding.server_id.as_str()),
     );
     let Some((bound_server_id, binding)) = resolved else {
         return Ok(unchanged(
@@ -872,7 +910,6 @@ async fn check_instance_locked(instance_id: &str, apply: bool) -> crate::Result<
     )
     .await?;
     let new_state = outcome.new_state;
-
 
     Ok(YmclUpdateCheck {
         managed: true,
@@ -996,7 +1033,10 @@ pub(crate) async fn resolve_target_manifest(
     let Some((_, binding)) = find_bound_server(
         &servers,
         &pack_state.pack_id,
-        pack_state.binding.as_ref().map(|binding| binding.server_id.as_str()),
+        pack_state
+            .binding
+            .as_ref()
+            .map(|binding| binding.server_id.as_str()),
     ) else {
         return Ok(None);
     };
@@ -1076,7 +1116,8 @@ pub async fn set_features(
     instance_id: &str,
     selected: Vec<String>,
 ) -> crate::Result<YmclUpdateResult> {
-    let _guard = crate::api::instance::lock_instance_maintenance(instance_id).await;
+    let _guard =
+        crate::api::instance::lock_instance_maintenance(instance_id).await;
     let state = State::get().await?;
     let instance_dir = crate::api::instance::get_full_path(instance_id).await?;
     super::apply::recover(&instance_dir)?;
@@ -1155,9 +1196,9 @@ pub async fn set_features(
     let fetcher = HttpFetcher::new(
         &state,
         mip_base.as_deref(),
-        mip_base
-            .as_deref()
-            .map(|base| manifest_url(base, &pack_state.pack_id, &target_version)),
+        mip_base.as_deref().map(|base| {
+            manifest_url(base, &pack_state.pack_id, &target_version)
+        }),
     );
     let mut progress = super::apply::ApplyProgress::create(
         instance_id,
@@ -1687,7 +1728,10 @@ pub async fn join_preview(
             preview.features = manifest.features;
         } else {
             preview.available = false;
-            preview.reason = Some("该服的整合包或指定渠道暂无可用版本，请联系管理员。".to_string());
+            preview.reason = Some(
+                "该服的整合包或指定渠道暂无可用版本，请联系管理员。"
+                    .to_string(),
+            );
         }
     }
     if !preview.has_pack
@@ -1717,7 +1761,8 @@ pub async fn join_preview(
             }
         }
     }
-    if preview.available && preview.has_pack
+    if preview.available
+        && preview.has_pack
         && let Some(pack_id) = preview.pack_id.clone()
     {
         // 本地已装识别（YAP §7 选定即启动）：绑定包的持有者可直接进服，
@@ -1739,13 +1784,17 @@ mod tests {
 
     mod ticket_refresh {
         use super::super::*;
-        use crate::api::ymcl::mip::manifest::{MipFileEntry, MipManifest, MipSource};
+        use crate::api::ymcl::mip::manifest::{
+            MipFileEntry, MipManifest, MipSource,
+        };
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         fn ticketed(ticket: &str) -> Vec<MipSource> {
             vec![MipSource {
                 source_type: "cas".into(),
-                url: Some(format!("https://site.test/api/plugins/ymcl-adapter/mip/objects/abc?ticket={ticket}")),
+                url: Some(format!(
+                    "https://site.test/api/plugins/ymcl-adapter/mip/objects/abc?ticket={ticket}"
+                )),
             }]
         }
 
@@ -1801,7 +1850,11 @@ mod tests {
                 .unwrap();
                 assert_eq!(bytes, b"bytes");
             }
-            assert_eq!(refetches.load(Ordering::SeqCst), 1, "later files reuse the fresh ticket");
+            assert_eq!(
+                refetches.load(Ordering::SeqCst),
+                1,
+                "later files reuse the fresh ticket"
+            );
         }
 
         #[tokio::test]
@@ -1813,7 +1866,11 @@ mod tests {
                 let result = fetch_with_ticket_refresh(
                     &entry,
                     &refresh,
-                    |_sources| async { Err::<Vec<u8>, _>(crate::Error::from(crate::ErrorKind::OtherError("down".into()))) },
+                    |_sources| async {
+                        Err::<Vec<u8>, _>(crate::Error::from(
+                            crate::ErrorKind::OtherError("down".into()),
+                        ))
+                    },
                     || {
                         refetches.fetch_add(1, Ordering::SeqCst);
                         async { Ok(manifest_with(ticketed("still-bad"))) }
@@ -1822,14 +1879,24 @@ mod tests {
                 .await;
                 assert!(result.is_err());
             }
-            assert_eq!(refetches.load(Ordering::SeqCst), MAX_TICKET_REFRESHES as usize);
+            assert_eq!(
+                refetches.load(Ordering::SeqCst),
+                MAX_TICKET_REFRESHES as usize
+            );
 
             let plain = TicketRefresh::default();
-            let public = file(vec![MipSource { source_type: "http".into(), url: Some("https://cdn.test/x.jar".into()) }]);
+            let public = file(vec![MipSource {
+                source_type: "http".into(),
+                url: Some("https://cdn.test/x.jar".into()),
+            }]);
             let result = fetch_with_ticket_refresh(
                 &public,
                 &plain,
-                |_sources| async { Err::<Vec<u8>, _>(crate::Error::from(crate::ErrorKind::OtherError("404".into()))) },
+                |_sources| async {
+                    Err::<Vec<u8>, _>(crate::Error::from(
+                        crate::ErrorKind::OtherError("404".into()),
+                    ))
+                },
                 || async { panic!("public sources never refresh tickets") },
             )
             .await;
@@ -1841,20 +1908,36 @@ mod tests {
 
     #[test]
     fn server_pack_selection_keeps_server_and_channel_isolated() {
-        let servers: Vec<MipServerBinding> = serde_json::from_value(serde_json::json!([
-            {"serverId":"a","binding":{"packId":"a-pack"}},
-            {"serverId":"b","binding":{"packId":"b-pack"}}
-        ])).unwrap();
+        let servers: Vec<MipServerBinding> =
+            serde_json::from_value(serde_json::json!([
+                {"serverId":"a","binding":{"packId":"a-pack"}},
+                {"serverId":"b","binding":{"packId":"b-pack"}}
+            ]))
+            .unwrap();
         assert!(find_bound_server(&servers, "a-pack", Some("b")).is_none());
-        assert!(find_bound_server(&servers, "a-pack", Some("removed")).is_none());
+        assert!(
+            find_bound_server(&servers, "a-pack", Some("removed")).is_none()
+        );
         assert_eq!(find_bound_server(&servers, "a-pack", None).unwrap().0, "a");
         let versions: Vec<MipVersionEntry> = serde_json::from_value(serde_json::json!([
             {"version":"3", "channel":"beta"}, {"version":"2"}, {"version":"1", "channel":"stable"}
         ])).unwrap();
-        assert_eq!(resolve_target_version(&versions, Some("stable"), None), Some("2"));
-        assert_eq!(resolve_target_version(&versions, Some("stable"), Some("1")), Some("1"));
-        assert_eq!(resolve_target_version(&versions, Some("stable"), Some("3")), None);
-        assert_eq!(resolve_target_version(&versions, Some("nightly"), None), None);
+        assert_eq!(
+            resolve_target_version(&versions, Some("stable"), None),
+            Some("2")
+        );
+        assert_eq!(
+            resolve_target_version(&versions, Some("stable"), Some("1")),
+            Some("1")
+        );
+        assert_eq!(
+            resolve_target_version(&versions, Some("stable"), Some("3")),
+            None
+        );
+        assert_eq!(
+            resolve_target_version(&versions, Some("nightly"), None),
+            None
+        );
     }
 
     fn entry(sha512: &str) -> MipFileEntry {

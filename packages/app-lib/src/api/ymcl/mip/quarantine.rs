@@ -91,15 +91,18 @@ fn join_names<'a>(paths: impl Iterator<Item = &'a str>) -> String {
 
 fn top_level_jar(relative: &str) -> Option<&str> {
     let name = relative.strip_prefix("mods/")?;
-    (!name.contains('/') && name.to_ascii_lowercase().ends_with(".jar")).then_some(name)
+    (!name.contains('/') && name.to_ascii_lowercase().ends_with(".jar"))
+        .then_some(name)
 }
 
 /// Primary mod id of a jar, lower-cased; `None` for non-mods and loader ids.
 pub(crate) fn primary_mod_id(bytes: &[u8]) -> Option<String> {
-    let metadata =
-        crate::mod_metadata::extract_mod_metadata(&bytes::Bytes::copy_from_slice(bytes))?;
+    let metadata = crate::mod_metadata::extract_mod_metadata(
+        &bytes::Bytes::copy_from_slice(bytes),
+    )?;
     let id = metadata.mod_id.trim().to_ascii_lowercase();
-    (!id.is_empty() && !crate::mod_metadata::is_env_dependency_id(&id)).then_some(id)
+    (!id.is_empty() && !crate::mod_metadata::is_env_dependency_id(&id))
+        .then_some(id)
 }
 
 /// Scans `instance_dir/mods` against the pack-managed files in `managed`
@@ -126,8 +129,9 @@ pub fn quarantine_conflicting_mods(
             continue;
         };
         if let Some(id) = primary_mod_id(&bytes) {
-            pack.entry(id)
-                .or_insert_with(|| (path.clone(), file.sha512.to_ascii_lowercase()));
+            pack.entry(id).or_insert_with(|| {
+                (path.clone(), file.sha512.to_ascii_lowercase())
+            });
         }
     }
     if pack.is_empty() {
@@ -144,7 +148,8 @@ pub fn quarantine_conflicting_mods(
     let destination_dir = mods.join(QUARANTINE_DIR_NAME).join(stamp);
     for name in names {
         let relative = format!("mods/{name}");
-        if top_level_jar(&relative).is_none() || managed.contains_key(&relative) {
+        if top_level_jar(&relative).is_none() || managed.contains_key(&relative)
+        {
             continue;
         }
         let source = mods.join(&name);
@@ -178,23 +183,27 @@ pub fn quarantine_conflicting_mods(
                     report.removed_identical.push(relative);
                 }
                 Err(error) => {
-                    tracing::warn!("Could not delete identical duplicate {relative} (mod id {id}): {error}");
+                    tracing::warn!(
+                        "Could not delete identical duplicate {relative} (mod id {id}): {error}"
+                    );
                     report.failed.push(relative);
                 }
             }
             continue;
         }
         drop(bytes);
-        let moved = std::fs::create_dir_all(&destination_dir)
-            .and_then(|()| {
-                let target = free_name(&destination_dir, &name);
-                std::fs::rename(&source, &target).map(|()| target)
-            });
+        let moved = std::fs::create_dir_all(&destination_dir).and_then(|()| {
+            let target = free_name(&destination_dir, &name);
+            std::fs::rename(&source, &target).map(|()| target)
+        });
         match moved {
             Ok(target) => {
                 let moved_to = format!(
                     "mods/{QUARANTINE_DIR_NAME}/{stamp}/{}",
-                    target.file_name().and_then(|n| n.to_str()).unwrap_or(&name)
+                    target
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&name)
                 );
                 tracing::warn!(
                     "Quarantined {relative} → {moved_to}: mod id {id} is provided by pack file {pack_path}"
@@ -207,7 +216,9 @@ pub fn quarantine_conflicting_mods(
                 });
             }
             Err(error) => {
-                tracing::warn!("Could not quarantine {relative} (mod id {id}): {error}");
+                tracing::warn!(
+                    "Could not quarantine {relative} (mod id {id}): {error}"
+                );
                 report.failed.push(relative);
             }
         }
@@ -266,7 +277,11 @@ mod tests {
             let mut zip = zip::ZipWriter::new(&mut buffer);
             let options = zip::write::SimpleFileOptions::default();
             zip.start_file("fabric.mod.json", options).unwrap();
-            write!(zip, r#"{{"schemaVersion":1,"id":"{id}","version":"{version}"}}"#).unwrap();
+            write!(
+                zip,
+                r#"{{"schemaVersion":1,"id":"{id}","version":"{version}"}}"#
+            )
+            .unwrap();
             zip.finish().unwrap();
         }
         buffer.into_inner()
@@ -277,7 +292,8 @@ mod tests {
         {
             let mut zip = zip::ZipWriter::new(&mut buffer);
             let options = zip::write::SimpleFileOptions::default();
-            zip.start_file("META-INF/neoforge.mods.toml", options).unwrap();
+            zip.start_file("META-INF/neoforge.mods.toml", options)
+                .unwrap();
             write!(
                 zip,
                 "modLoader=\"javafml\"\nloaderVersion=\"[1,)\"\nlicense=\"MIT\"\n[[mods]]\nmodId=\"{id}\"\nversion=\"{version}\"\n"
@@ -300,7 +316,11 @@ mod tests {
             .map(|(path, bytes)| {
                 (
                     path.to_string(),
-                    StateFile { sha512: sha512_hex(bytes), policy: "managed".into(), feature: None },
+                    StateFile {
+                        sha512: sha512_hex(bytes),
+                        policy: "managed".into(),
+                        feature: None,
+                    },
                 )
             })
             .collect()
@@ -317,7 +337,11 @@ mod tests {
         write(dir.path(), "mods/minimap.jar", &minimap);
         write(dir.path(), "mods/readme.txt", b"hello");
         write(dir.path(), "mods/broken.jar", b"not a zip");
-        write(dir.path(), "mods/ours-0.9.jar.disabled", &fabric_jar("ours", "0.9"));
+        write(
+            dir.path(),
+            "mods/ours-0.9.jar.disabled",
+            &fabric_jar("ours", "0.9"),
+        );
 
         let report = quarantine_conflicting_mods(
             dir.path(),
@@ -331,14 +355,27 @@ mod tests {
         assert_eq!(item.path, "mods/ours-1.0.jar");
         assert_eq!(item.mod_id, "ours");
         assert_eq!(item.pack_path, "mods/ours-1.1.jar");
-        assert_eq!(item.moved_to, "mods/.ymcl-quarantine/20261216-120000/ours-1.0.jar");
+        assert_eq!(
+            item.moved_to,
+            "mods/.ymcl-quarantine/20261216-120000/ours-1.0.jar"
+        );
         assert!(!dir.path().join("mods/ours-1.0.jar").exists());
         assert_eq!(
-            std::fs::read(dir.path().join("mods/.ymcl-quarantine/20261216-120000/ours-1.0.jar")).unwrap(),
+            std::fs::read(
+                dir.path()
+                    .join("mods/.ymcl-quarantine/20261216-120000/ours-1.0.jar")
+            )
+            .unwrap(),
             ours_old,
             "moved intact, never deleted"
         );
-        for kept in ["mods/ours-1.1.jar", "mods/minimap.jar", "mods/readme.txt", "mods/broken.jar", "mods/ours-0.9.jar.disabled"] {
+        for kept in [
+            "mods/ours-1.1.jar",
+            "mods/minimap.jar",
+            "mods/readme.txt",
+            "mods/broken.jar",
+            "mods/ours-0.9.jar.disabled",
+        ] {
             assert!(dir.path().join(kept).exists(), "{kept} must stay");
         }
         assert!(report.identical.is_empty() && report.failed.is_empty());
@@ -352,12 +389,27 @@ mod tests {
         write(dir.path(), "mods/ours.jar", &ours);
         write(dir.path(), "mods/ours-copy.jar", &ours);
 
-        let report = quarantine_conflicting_mods(dir.path(), &managed(&[("mods/ours.jar", &ours)]), "t").unwrap();
+        let report = quarantine_conflicting_mods(
+            dir.path(),
+            &managed(&[("mods/ours.jar", &ours)]),
+            "t",
+        )
+        .unwrap();
 
-        assert!(report.quarantined.is_empty() && report.identical.is_empty() && report.failed.is_empty());
-        assert_eq!(report.removed_identical, vec!["mods/ours-copy.jar".to_string()]);
+        assert!(
+            report.quarantined.is_empty()
+                && report.identical.is_empty()
+                && report.failed.is_empty()
+        );
+        assert_eq!(
+            report.removed_identical,
+            vec!["mods/ours-copy.jar".to_string()]
+        );
         assert!(!dir.path().join("mods/ours-copy.jar").exists());
-        assert_eq!(std::fs::read(dir.path().join("mods/ours.jar")).unwrap(), ours);
+        assert_eq!(
+            std::fs::read(dir.path().join("mods/ours.jar")).unwrap(),
+            ours
+        );
         assert!(!dir.path().join("mods").join(QUARANTINE_DIR_NAME).exists());
         assert!(report.notice().unwrap().contains("ours-copy.jar"));
     }
@@ -372,11 +424,22 @@ mod tests {
         write(dir.path(), "mods/ours.jar", &damaged);
         write(dir.path(), "mods/ours-copy.jar", &ours);
 
-        let report = quarantine_conflicting_mods(dir.path(), &managed(&[("mods/ours.jar", &ours)]), "t").unwrap();
+        let report = quarantine_conflicting_mods(
+            dir.path(),
+            &managed(&[("mods/ours.jar", &ours)]),
+            "t",
+        )
+        .unwrap();
 
-        assert!(report.removed_identical.is_empty() && report.quarantined.is_empty());
+        assert!(
+            report.removed_identical.is_empty()
+                && report.quarantined.is_empty()
+        );
         assert_eq!(report.identical, vec!["mods/ours-copy.jar".to_string()]);
-        assert_eq!(std::fs::read(dir.path().join("mods/ours-copy.jar")).unwrap(), ours);
+        assert_eq!(
+            std::fs::read(dir.path().join("mods/ours-copy.jar")).unwrap(),
+            ours
+        );
     }
 
     #[test]
@@ -385,14 +448,20 @@ mod tests {
         let ours = neoforge_jar("ours", "1.1");
         write(dir.path(), "mods/ours-copy.jar", &ours);
 
-        let report = quarantine_conflicting_mods(dir.path(), &managed(&[("mods/ours.jar", &ours)]), "t").unwrap();
+        let report = quarantine_conflicting_mods(
+            dir.path(),
+            &managed(&[("mods/ours.jar", &ours)]),
+            "t",
+        )
+        .unwrap();
 
         assert!(report.is_empty());
         assert!(dir.path().join("mods/ours-copy.jar").exists());
     }
 
     #[test]
-    fn mod_id_match_is_case_insensitive_across_loaders_and_names_never_collide() {
+    fn mod_id_match_is_case_insensitive_across_loaders_and_names_never_collide()
+    {
         let dir = tempfile::tempdir().unwrap();
         let pack = neoforge_jar("OursMod", "2.0");
         write(dir.path(), "mods/ours.jar", &pack);
@@ -400,20 +469,41 @@ mod tests {
         // An earlier run already parked a file with the same name.
         write(dir.path(), "mods/.ymcl-quarantine/t/old-a.jar", b"earlier");
 
-        let report = quarantine_conflicting_mods(dir.path(), &managed(&[("mods/ours.jar", &pack)]), "t").unwrap();
+        let report = quarantine_conflicting_mods(
+            dir.path(),
+            &managed(&[("mods/ours.jar", &pack)]),
+            "t",
+        )
+        .unwrap();
 
         assert_eq!(report.quarantined.len(), 1);
-        assert_eq!(report.quarantined[0].moved_to, "mods/.ymcl-quarantine/t/old-a.jar.1");
-        assert_eq!(std::fs::read(dir.path().join("mods/.ymcl-quarantine/t/old-a.jar")).unwrap(), b"earlier");
+        assert_eq!(
+            report.quarantined[0].moved_to,
+            "mods/.ymcl-quarantine/t/old-a.jar.1"
+        );
+        assert_eq!(
+            std::fs::read(dir.path().join("mods/.ymcl-quarantine/t/old-a.jar"))
+                .unwrap(),
+            b"earlier"
+        );
     }
 
     #[test]
     fn nothing_happens_without_pack_mods_or_mods_folder() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(quarantine_conflicting_mods(dir.path(), &BTreeMap::new(), "t").unwrap().is_empty());
+        assert!(
+            quarantine_conflicting_mods(dir.path(), &BTreeMap::new(), "t")
+                .unwrap()
+                .is_empty()
+        );
         write(dir.path(), "mods/a.jar", &fabric_jar("a", "1"));
         write(dir.path(), "config/x.toml", b"x");
-        let report = quarantine_conflicting_mods(dir.path(), &managed(&[("config/x.toml", b"x")]), "t").unwrap();
+        let report = quarantine_conflicting_mods(
+            dir.path(),
+            &managed(&[("config/x.toml", b"x")]),
+            "t",
+        )
+        .unwrap();
         assert!(report.is_empty());
         assert!(dir.path().join("mods/a.jar").exists());
     }

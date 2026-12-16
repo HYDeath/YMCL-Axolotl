@@ -3,7 +3,7 @@
 //!
 //! Required objects are verified before the instance is changed. A complete
 //! undo journal remains available until files and pack state are committed.
- 
+
 use async_trait::async_trait;
 use sha2::{Digest, Sha512};
 use std::collections::HashMap;
@@ -26,7 +26,8 @@ pub const PACK_NEW_SUFFIX: &str = ".pack-new";
 /// paths can never reach it: `sanitize` rejects `.pack-*` path segments.
 pub const OBJECT_CACHE_DIR_NAME: &str = ".pack-objects";
 
-static APPLYING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static APPLYING: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
 
 /// True while any pack apply (download, backup or commit) is running. The
 /// launcher refuses to exit or restart-to-update meanwhile.
@@ -231,7 +232,8 @@ where
         }
     };
 
-    let mut new_state = build_new_state(base, target, plan, entry_by_path, &skipped_files);
+    let mut new_state =
+        build_new_state(base, target, plan, entry_by_path, &skipped_files);
     if let Some(selection) = selection {
         new_state.selected_features = selection;
     }
@@ -242,13 +244,16 @@ where
         // Atomically retire the journal before deleting any of its contents.
         std::fs::rename(&backup, staging.join(".pack-originals"))?;
         Ok::<(), crate::Error>(())
-    }.await;
+    }
+    .await;
     if let Err(error) = result {
         recover(instance_dir)?;
         return Err(error);
     }
     tokio::fs::remove_dir_all(&staging).await.ok();
-    tokio::fs::remove_dir_all(instance_dir.join(OBJECT_CACHE_DIR_NAME)).await.ok();
+    tokio::fs::remove_dir_all(instance_dir.join(OBJECT_CACHE_DIR_NAME))
+        .await
+        .ok();
 
     // Only the pack's version of each pack mod may load (user rule).
     let quarantine = super::quarantine::quarantine_after_pack_change(
@@ -311,10 +316,10 @@ where
                 if source_exists {
                     tokio::fs::copy(&source, &destination).await?;
                 }
-                if !source_exists || base
-                    .files
-                    .get(from.as_str())
-                    .is_none_or(|base_file| base_file.sha512 != entry.sha512)
+                if !source_exists
+                    || base.files.get(from.as_str()).is_none_or(|base_file| {
+                        base_file.sha512 != entry.sha512
+                    })
                 {
                     let bytes = fetch_verified(fetcher, entry, cache).await?;
                     tokio::fs::write(&destination, bytes).await?;
@@ -380,7 +385,8 @@ where
     F: ObjectFetcher + ?Sized,
 {
     let key = entry.sha512.to_ascii_lowercase();
-    let cacheable = !key.is_empty() && key.chars().all(|c| c.is_ascii_hexdigit());
+    let cacheable =
+        !key.is_empty() && key.chars().all(|c| c.is_ascii_hexdigit());
     let cached = cache.join(&key);
     if cacheable && let Ok(bytes) = tokio::fs::read(&cached).await {
         if verify_payload(&bytes, &entry.sha512, &entry.path).is_ok() {
@@ -400,7 +406,10 @@ where
         }
         .await;
         if let Err(error) = stored {
-            tracing::debug!("Pack object cache write failed for {}: {error}", entry.path);
+            tracing::debug!(
+                "Pack object cache write failed for {}: {error}",
+                entry.path
+            );
         }
     }
     Ok(bytes)
@@ -411,7 +420,11 @@ fn is_skipped(skipped: &[SkippedFile], path: &str) -> bool {
 }
 
 /// Publish the journal only after all original files have been copied.
-fn prepare_backup(instance: &Path, plan: &UpdatePlan, skipped: &[SkippedFile]) -> crate::Result<()> {
+fn prepare_backup(
+    instance: &Path,
+    plan: &UpdatePlan,
+    skipped: &[SkippedFile],
+) -> crate::Result<()> {
     use std::collections::BTreeSet;
     use std::fs;
     let staging = instance.join(STAGING_DIR_NAME);
@@ -423,16 +436,22 @@ fn prepare_backup(instance: &Path, plan: &UpdatePlan, skipped: &[SkippedFile]) -
         paths.insert(path.clone());
     }
     for change in &plan.changes {
-        if is_skipped(skipped, &change.path) { continue; }
+        if is_skipped(skipped, &change.path) {
+            continue;
+        }
         sanitize(&change.path)?;
         match &change.action {
-            ChangeAction::MergeDegrade => { paths.insert(format!("{}{PACK_NEW_SUFFIX}", change.path)); }
+            ChangeAction::MergeDegrade => {
+                paths.insert(format!("{}{PACK_NEW_SUFFIX}", change.path));
+            }
             ChangeAction::Move { from } => {
                 sanitize(from)?;
                 paths.insert(from.clone());
                 paths.insert(change.path.clone());
             }
-            _ => { paths.insert(change.path.clone()); }
+            _ => {
+                paths.insert(change.path.clone());
+            }
         }
     }
     paths.insert(super::state::STATE_FILE_NAME.into());
@@ -461,22 +480,33 @@ pub(super) fn recover(instance: &Path) -> crate::Result<()> {
     let staging = instance.join(STAGING_DIR_NAME);
     if backup.try_exists()? {
         let journal: Vec<(String, bool)> = serde_json::from_slice(
-            &fs::read(backup.join("paths.json")).map_err(|e| crate::ErrorKind::OtherError(
-                format!("Cannot read pack recovery journal at {}: {e}", backup.display())
-            ))?
+            &fs::read(backup.join("paths.json")).map_err(|e| {
+                crate::ErrorKind::OtherError(format!(
+                    "Cannot read pack recovery journal at {}: {e}",
+                    backup.display()
+                ))
+            })?,
         )?;
         for (index, (path, existed)) in journal.iter().enumerate() {
-            if path != super::state::STATE_FILE_NAME { sanitize(path)?; }
+            if path != super::state::STATE_FILE_NAME {
+                sanitize(path)?;
+            }
             let target = instance.join(path);
             if *existed {
-                if let Some(parent) = target.parent() { fs::create_dir_all(parent)?; }
+                if let Some(parent) = target.parent() {
+                    fs::create_dir_all(parent)?;
+                }
                 fs::copy(backup.join(index.to_string()), &target)?;
-            } else if target.try_exists()? { fs::remove_file(&target)?; }
+            } else if target.try_exists()? {
+                fs::remove_file(&target)?;
+            }
         }
         fs::create_dir_all(&staging)?;
         fs::rename(&backup, staging.join(".pack-originals"))?;
     }
-    if staging.try_exists()? { fs::remove_dir_all(staging)?; }
+    if staging.try_exists()? {
+        fs::remove_dir_all(staging)?;
+    }
     Ok(())
 }
 
@@ -548,7 +578,14 @@ fn sanitize(relative: &str) -> crate::Result<PathBuf> {
     if path.is_absolute()
         || relative.contains("..")
         || relative.contains([':', '\\'])
-        || relative.split('/').any(|part| part.is_empty() || part == "." || part.to_ascii_lowercase().trim_end_matches([' ', '.']).starts_with(".pack-"))
+        || relative.split('/').any(|part| {
+            part.is_empty()
+                || part == "."
+                || part
+                    .to_ascii_lowercase()
+                    .trim_end_matches([' ', '.'])
+                    .starts_with(".pack-")
+        })
     {
         return Err(crate::ErrorKind::OtherError(format!(
             "Unsafe pack path {relative}"
@@ -1011,9 +1048,11 @@ mod tests {
             b"author options",
         )]);
 
-        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None)
-            .await
-            .unwrap();
+        apply_update(
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
+        )
+        .await
+        .unwrap();
 
         assert_eq!(
             tokio::fs::read(instance.join("options.txt")).await.unwrap(),
@@ -1046,9 +1085,11 @@ mod tests {
             b"author-updated",
         )]);
 
-        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None)
-            .await
-            .unwrap();
+        apply_update(
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
+        )
+        .await
+        .unwrap();
 
         // Ours kept, theirs written alongside (MIP §9.2 degradation).
         assert_eq!(
@@ -1101,10 +1142,17 @@ mod tests {
 
         let result = apply_update(
             instance, &base, &target, &plan, &entries, &fetcher, None, None,
-        ).await;
+        )
+        .await;
         assert!(result.is_err());
-        assert_eq!(tokio::fs::read(instance.join("mods/a.jar")).await.unwrap(), b"original");
-        assert_eq!(tokio::fs::read(instance.join("mods/b.jar")).await.unwrap(), b"keep-b");
+        assert_eq!(
+            tokio::fs::read(instance.join("mods/a.jar")).await.unwrap(),
+            b"original"
+        );
+        assert_eq!(
+            tokio::fs::read(instance.join("mods/b.jar")).await.unwrap(),
+            b"keep-b"
+        );
         assert!(!instance.join(STAGING_DIR_NAME).exists());
     }
 
@@ -1136,11 +1184,16 @@ mod tests {
         let instance = dir.path();
         let mut base = MipPackState::default();
         base.version = "1".into();
-        base.files.insert("mods/old.jar".into(), state_file_from(b"old"));
+        base.files
+            .insert("mods/old.jar".into(), state_file_from(b"old"));
         state::save(instance, &base).await.unwrap();
         write_instance(instance, "mods/old.jar", b"old").await;
         let target = manifest("2", vec![entry("mods/new.jar", &hash(b"new"))]);
-        let (plan, _) = plan_for(&base, &target, &HashMap::from([("mods/old.jar".into(), hash(b"old"))]));
+        let (plan, _) = plan_for(
+            &base,
+            &target,
+            &HashMap::from([("mods/old.jar".into(), hash(b"old"))]),
+        );
         std::fs::create_dir(instance.join(STAGING_DIR_NAME)).unwrap();
         prepare_backup(instance, &plan, &[]).unwrap();
         std::fs::remove_file(instance.join("mods/old.jar")).unwrap();
@@ -1148,7 +1201,10 @@ mod tests {
         write_instance(instance, state::STATE_FILE_NAME, b"interrupted").await;
         recover(instance).unwrap();
         recover(instance).unwrap();
-        assert_eq!(std::fs::read(instance.join("mods/old.jar")).unwrap(), b"old");
+        assert_eq!(
+            std::fs::read(instance.join("mods/old.jar")).unwrap(),
+            b"old"
+        );
         assert!(!instance.join("mods/new.jar").exists());
         assert_eq!(state::load(instance).await.unwrap(), Some(base));
     }
@@ -1162,23 +1218,54 @@ mod tests {
         let base = MipPackState::default();
         let target = manifest(
             "2",
-            vec![entry("config/a.txt", &hash(&first)), entry("config/b.txt", &hash(&second))],
+            vec![
+                entry("config/a.txt", &hash(&first)),
+                entry("config/b.txt", &hash(&second)),
+            ],
         );
         let (plan, entries) = plan_for(&base, &target, &HashMap::new());
 
         // First attempt: the second object fails (e.g. ticket expired).
         let partial = MemoryFetcher::new(&[(&hash(&first), &first)]);
-        assert!(apply_update(instance, &base, &target, &plan, &entries, &partial, None, None).await.is_err());
-        assert!(!instance.join("config/a.txt").exists(), "nothing committed on failure");
-        assert!(instance.join(OBJECT_CACHE_DIR_NAME).join(hash(&first)).exists(), "verified object kept");
+        assert!(
+            apply_update(
+                instance, &base, &target, &plan, &entries, &partial, None, None
+            )
+            .await
+            .is_err()
+        );
+        assert!(
+            !instance.join("config/a.txt").exists(),
+            "nothing committed on failure"
+        );
+        assert!(
+            instance
+                .join(OBJECT_CACHE_DIR_NAME)
+                .join(hash(&first))
+                .exists(),
+            "verified object kept"
+        );
 
         // Retry: only the missing object is available, the first comes from cache.
         let rest = MemoryFetcher::new(&[(&hash(&second), &second)]);
-        let outcome = apply_update(instance, &base, &target, &plan, &entries, &rest, None, None).await.unwrap();
+        let outcome = apply_update(
+            instance, &base, &target, &plan, &entries, &rest, None, None,
+        )
+        .await
+        .unwrap();
         assert_eq!(outcome.staged_files, 2);
-        assert_eq!(std::fs::read(instance.join("config/a.txt")).unwrap(), first);
-        assert_eq!(std::fs::read(instance.join("config/b.txt")).unwrap(), second);
-        assert!(!instance.join(OBJECT_CACHE_DIR_NAME).exists(), "cache removed after success");
+        assert_eq!(
+            std::fs::read(instance.join("config/a.txt")).unwrap(),
+            first
+        );
+        assert_eq!(
+            std::fs::read(instance.join("config/b.txt")).unwrap(),
+            second
+        );
+        assert!(
+            !instance.join(OBJECT_CACHE_DIR_NAME).exists(),
+            "cache removed after success"
+        );
     }
 
     #[test]
@@ -1195,12 +1282,21 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let instance = dir.path();
         let body = b"real-object".to_vec();
-        write_instance(instance, &format!("{OBJECT_CACHE_DIR_NAME}/{}", hash(&body)), b"tampered").await;
+        write_instance(
+            instance,
+            &format!("{OBJECT_CACHE_DIR_NAME}/{}", hash(&body)),
+            b"tampered",
+        )
+        .await;
         let base = MipPackState::default();
         let target = manifest("2", vec![entry("config/a.txt", &hash(&body))]);
         let (plan, entries) = plan_for(&base, &target, &HashMap::new());
         let fetcher = MemoryFetcher::new(&[(&hash(&body), &body)]);
-        apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None).await.unwrap();
+        apply_update(
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
+        )
+        .await
+        .unwrap();
         assert_eq!(std::fs::read(instance.join("config/a.txt")).unwrap(), body);
     }
 
@@ -1211,8 +1307,16 @@ mod tests {
             let mut buffer = std::io::Cursor::new(Vec::new());
             {
                 let mut zip = zip::ZipWriter::new(&mut buffer);
-                zip.start_file("fabric.mod.json", zip::write::SimpleFileOptions::default()).unwrap();
-                write!(zip, r#"{{"schemaVersion":1,"id":"ours","version":"{version}"}}"#).unwrap();
+                zip.start_file(
+                    "fabric.mod.json",
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+                write!(
+                    zip,
+                    r#"{{"schemaVersion":1,"id":"ours","version":"{version}"}}"#
+                )
+                .unwrap();
                 zip.finish().unwrap();
             }
             buffer.into_inner()
@@ -1223,14 +1327,23 @@ mod tests {
         let new = jar("1.1");
         write_instance(instance, "mods/ours-1.0.jar", &old).await; // dropped in by the player
         let base = MipPackState::default();
-        let target = manifest("2", vec![entry("mods/ours-1.1.jar", &hash(&new))]);
+        let target =
+            manifest("2", vec![entry("mods/ours-1.1.jar", &hash(&new))]);
         let (plan, entries) = plan_for(&base, &target, &HashMap::new());
         let fetcher = MemoryFetcher::new(&[(&hash(&new), &new)]);
-        let outcome = apply_update(instance, &base, &target, &plan, &entries, &fetcher, None, None).await.unwrap();
+        let outcome = apply_update(
+            instance, &base, &target, &plan, &entries, &fetcher, None, None,
+        )
+        .await
+        .unwrap();
         assert_eq!(outcome.quarantine.quarantined.len(), 1);
         assert!(!instance.join("mods/ours-1.0.jar").exists());
         assert!(instance.join("mods/ours-1.1.jar").exists());
-        assert!(instance.join(&outcome.quarantine.quarantined[0].moved_to).exists());
+        assert!(
+            instance
+                .join(&outcome.quarantine.quarantined[0].moved_to)
+                .exists()
+        );
     }
 
     #[tokio::test]

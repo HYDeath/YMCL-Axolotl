@@ -600,7 +600,11 @@ pub async fn adopt_pack_state(
     });
     state::save(&instance_dir, &pack_state).await?;
     // 接管已有实例时，旧的同 modid 不同版本 jar 让位给整合包版本（隔离，不删除）。
-    super::quarantine::quarantine_after_pack_change(&instance_dir, &pack_state.files).await;
+    super::quarantine::quarantine_after_pack_change(
+        &instance_dir,
+        &pack_state.files,
+    )
+    .await;
 
     // 注入连接地址到实例的服务器列表（主线+备用线路，有就不管，无就加），
     // 玩家在 MC 多人游戏列表里直接就有这台服。注入失败不回滚安装。

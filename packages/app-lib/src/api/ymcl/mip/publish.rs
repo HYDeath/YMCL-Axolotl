@@ -450,7 +450,10 @@ const EXCLUDED_PUBLISH_EXTENSIONS: &[&str] = &["log", "replay"];
 
 /// Paths that never enter a published pack, regardless of install location.
 pub(crate) fn is_excluded_from_publish(path: &str) -> bool {
-    if path.split('/').any(|part| part == super::quarantine::QUARANTINE_DIR_NAME) {
+    if path
+        .split('/')
+        .any(|part| part == super::quarantine::QUARANTINE_DIR_NAME)
+    {
         return true;
     }
     if path == state::STATE_FILE_NAME
