@@ -17,6 +17,13 @@ export class AppNotificationManager extends AbstractWebNotificationManager {
 		this.locationState = ref<NotificationPanelLocation>('right')
 	}
 
+	/** Short-lived toasts: they sit over the home launch card's corner. Errors stay longer. */
+	protected defaultAutoCloseMs(notification: WebNotification): number {
+		if (notification.type === 'error') return 12 * 1000
+		if (notification.type === 'warning') return 8 * 1000
+		return 5 * 1000
+	}
+
 	public getNotificationLocation(): NotificationPanelLocation {
 		return this.locationState.value
 	}

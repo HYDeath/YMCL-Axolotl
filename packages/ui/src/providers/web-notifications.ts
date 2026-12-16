@@ -104,11 +104,16 @@ export abstract class AbstractWebNotificationManager {
 
 		if (notification.autoCloseMs === null) return
 
-		const delay = notification.autoCloseMs ?? this.DEFAULT_AUTO_DISMISS_DELAY_MS
+		const delay = notification.autoCloseMs ?? this.defaultAutoCloseMs(notification)
 
 		notification.timer = setTimeout(() => {
 			this.collapseNotification(notification.id)
 		}, delay)
+	}
+
+	/** How long a toast without an explicit `autoCloseMs` stays on screen. */
+	protected defaultAutoCloseMs(_notification: WebNotification): number {
+		return this.DEFAULT_AUTO_DISMISS_DELAY_MS
 	}
 
 	collapseNotification = (id: string | number): void => {

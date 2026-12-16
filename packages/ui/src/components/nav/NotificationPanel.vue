@@ -223,7 +223,7 @@ const {
 <style lang="scss" scoped>
 .vue-notification-group {
 	position: fixed;
-	bottom: 1.5rem;
+	bottom: calc(1.5rem + var(--notification-stack-lift, 0px));
 	z-index: 200;
 	width: 450px;
 	transition: bottom 0.25s ease-in-out;

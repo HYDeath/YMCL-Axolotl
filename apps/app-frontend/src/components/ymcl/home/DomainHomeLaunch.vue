@@ -16,7 +16,7 @@ import {
 	useFormatBytes,
 	useVIntl,
 } from '@modrinth/ui'
-import { computed, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 
 import {
@@ -622,7 +622,34 @@ void process_listener(() => {
 		else unlistenProcess = unlisten
 	})
 	.catch(() => {})
+const card = useTemplateRef<HTMLElement>('card')
+let stopToastLift: (() => void) | undefined
+/**
+ * Lifts the bottom-right toast stack above this card while it is on screen,
+ * so notifications never cover 进入服务器.
+ */
+function liftToastsAboveCard() {
+	const element = card.value
+	if (!element || props.preview) return
+	const root = document.documentElement
+	const update = () => {
+		const { top } = element.getBoundingClientRect()
+		root.style.setProperty('--notification-stack-lift', `${Math.max(0, window.innerHeight - top)}px`)
+	}
+	const observer = new ResizeObserver(update)
+	observer.observe(element)
+	window.addEventListener('resize', update)
+	update()
+	stopToastLift = () => {
+		observer.disconnect()
+		window.removeEventListener('resize', update)
+		root.style.removeProperty('--notification-stack-lift')
+	}
+}
+onMounted(liftToastsAboveCard)
+
 onUnmounted(() => {
+	stopToastLift?.()
 	disposed = true
 	generation++
 	contextRevision++
@@ -632,6 +659,7 @@ onUnmounted(() => {
 
 <template>
 	<section
+		ref="card"
 		class="flex min-h-0 max-h-full min-w-0 flex-col text-white"
 		:aria-label="formatMessage(messages.title)"
 	>
