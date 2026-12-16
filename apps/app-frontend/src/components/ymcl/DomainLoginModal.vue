@@ -12,7 +12,10 @@ import {
 import { computed, nextTick, onMounted, ref } from 'vue'
 
 import { ymcl, ymclErrorMessage, type YmclExternalProvider } from '@/helpers/ymcl'
+import { externalProviderKind, externalProviderLabel } from '@/helpers/ymcl-external'
 import { useYmclStore } from '@/store/ymcl'
+
+import ExternalProviderIcon from './ExternalProviderIcon.vue'
 
 /**
  * One-shot domain sign-in: the login establishes the domain session and the
@@ -79,8 +82,7 @@ const messages = defineMessages({
 	},
 	description: {
 		id: 'app.ymcl.domain-login.description',
-		defaultMessage:
-			'使用域账号登录。登录后会同时关联该域的 Minecraft（Yggdrasil）角色，无需再单独添加账号。',
+		defaultMessage: '使用域账号登录。登录后会同时关联该域的 Minecraft 角色，无需再单独添加账号。',
 	},
 	usernameLabel: {
 		id: 'app.ymcl.domain-login.username',
@@ -169,7 +171,11 @@ const messages = defineMessages({
 	externalDescription: {
 		id: 'app.ymcl.domain-login.external.description',
 		defaultMessage:
-			'使用第三方账号登录。登录后会同时关联该域的 Minecraft（Yggdrasil）角色，无需再单独添加账号。',
+			'使用第三方账号登录。登录后会同时关联该域的 Minecraft 角色，无需再单独添加账号。',
+	},
+	externalSignIn: {
+		id: 'app.ymcl.domain-login.external.sign-in',
+		defaultMessage: '{provider}登录',
 	},
 	externalLoading: {
 		id: 'app.ymcl.domain-login.external.loading',
@@ -413,32 +419,17 @@ async function signInWithExternal(provider: string, loginType?: string) {
 	}
 }
 
-/** 平台 type code → 展示名；未识别的 code 原样大写展示。 */
-function externalTypeLabel(type: string): string {
-	const labels: Record<string, string> = { qq: 'QQ', wx: '微信', wechat: '微信' }
-	return labels[type.toLowerCase()] ?? type.toUpperCase()
-}
-
-/** 每个 provider 展开成「provider × 平台」按钮列表；types 缺失时退回单按钮。 */
+/** One button per provider × platform type, labelled by brand (qq-oauth → QQ), never by protocol type. */
 const externalButtons = computed(() =>
 	externalProviders.value.flatMap((provider) =>
-		provider.types?.length
-			? provider.types.map((type) => ({
-					key: `${provider.code}:${type}`,
-					code: provider.code,
-					type,
-					label: externalTypeLabel(type),
-					icon: provider.icon ?? null,
-				}))
-			: [
-					{
-						key: provider.code,
-						code: provider.code,
-						type: undefined,
-						label: provider.name ?? provider.code,
-						icon: provider.icon ?? null,
-					},
-				],
+		(provider.types?.length ? provider.types : [undefined]).map((type) => ({
+			key: type ? `${provider.code}:${type}` : provider.code,
+			code: provider.code,
+			type,
+			kind: externalProviderKind(provider.code, type),
+			label: externalProviderLabel(provider.code, type, provider.name),
+			icon: provider.icon ?? null,
+		})),
 	),
 )
 
@@ -476,8 +467,8 @@ defineExpose({ show })
 						class="w-full"
 					>
 						<button :disabled="busy" @click="signInWithExternal(button.code, button.type)">
-							<img v-if="button.icon" :src="button.icon" alt="" class="h-4 w-4 object-contain" />
-							使用 {{ button.label }} 登录
+							<ExternalProviderIcon :kind="button.kind" :icon="button.icon" />
+							{{ formatMessage(messages.externalSignIn, { provider: button.label }) }}
 						</button>
 					</ButtonStyled>
 				</div>
