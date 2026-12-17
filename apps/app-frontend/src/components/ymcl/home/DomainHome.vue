@@ -25,10 +25,22 @@ import {
 import DomainHomeFocus from './DomainHomeFocus.vue'
 import DomainHomeLaunch from './DomainHomeLaunch.vue'
 import DomainHomeMusic from './DomainHomeMusic.vue'
-import WebsiteShortcuts from './WebsiteShortcuts.vue'
 import DomainHomeProfile from './DomainHomeProfile.vue'
+import {
+	allowsServerVideo,
+	customHomeMedia,
+	DEFAULT_HOME_BACKGROUND,
+	homeBackgroundMime,
+	homeBackgroundOverlay,
+} from './home-background'
 import { releaseDomainHomeVideo, useDomainHomeCarousel } from './use-domain-home-carousel'
 import { useDomainHomeVideo } from './use-domain-home-video'
+import {
+	type LoadedHomeMedia,
+	useHomeBackgroundMedia,
+	useHomeBackgroundPreference,
+} from './use-home-background'
+import WebsiteShortcuts from './WebsiteShortcuts.vue'
 
 const props = withDefaults(
 	defineProps<{
@@ -55,6 +67,64 @@ const slides = computed<DomainHomeSlide[]>(() => {
 		? [{ id: 'domain-theme', image, video: '', title: '', description: '' }]
 		: []
 })
+/** The player's background choice; domain previews always show the server's own. */
+const storedBackground = useHomeBackgroundPreference()
+const background = computed(() =>
+	props.preview ? DEFAULT_HOME_BACKGROUND : storedBackground.value,
+)
+const customMedia = computed(() => customHomeMedia(background.value))
+const carouselSlides = computed(() => (customMedia.value ? [] : slides.value))
+async function loadCustomMedia(media: { kind: 'image' | 'video'; name: string }) {
+	const path = await ymcl.resolveHomeBackground(media.name)
+	if (!path) throw new Error(`Imported background ${media.name} is missing`)
+	const bytes = await ymcl.homeVideoBytes(path)
+	if (!bytes.byteLength) throw new Error(`Imported background ${media.name} is too large`)
+	return URL.createObjectURL(new Blob([bytes], { type: homeBackgroundMime(media.name) }))
+}
+/**
+ * Imported backgrounds stack: the shown layer stays until the next one has
+ * painted, so switching files never flashes the server poster underneath.
+ */
+const customLayers = ref<(LoadedHomeMedia & { ready: boolean })[]>([])
+const releasedUrls = new Set<string>()
+function revokeLater(url: string) {
+	window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+}
+const custom = useHomeBackgroundMedia(
+	customMedia,
+	loadCustomMedia,
+	(url) => {
+		if (customLayers.value.some((layer) => layer.url === url)) releasedUrls.add(url)
+		else revokeLater(url)
+	},
+	(error) => console.warn('[home background] showing the server background instead', error),
+)
+function dropLayers(keep: (layer: LoadedHomeMedia & { ready: boolean }) => boolean) {
+	customLayers.value = customLayers.value.filter((layer) => {
+		if (keep(layer)) return true
+		if (releasedUrls.delete(layer.url)) revokeLater(layer.url)
+		return false
+	})
+}
+watch(custom, (next) => {
+	const shown = customLayers.value.findLast((layer) => layer.ready)
+	dropLayers((layer) => layer === shown)
+	if (next) customLayers.value = [...customLayers.value, { ...next, ready: false }]
+	else dropLayers(() => false)
+})
+function revealLayer(url: string) {
+	const layer = customLayers.value.find((candidate) => candidate.url === url)
+	if (!layer || layer.ready) return
+	layer.ready = true
+	window.setTimeout(() => dropLayers((other) => other.url === custom.value?.url), 1000)
+}
+function onCustomVideoPlaying(event: Event, url: string) {
+	const element = event.target as HTMLVideoElement
+	if ('requestVideoFrameCallback' in element)
+		element.requestVideoFrameCallback(() => revealLayer(url))
+	else revealLayer(url)
+}
+const customVideos = ref<HTMLVideoElement[]>([])
 const hovering = ref(false)
 const focusWithin = ref(false)
 const visibility = useDocumentVisibility()
@@ -70,7 +140,7 @@ const {
 	onVideoEnded,
 	onVideoError,
 } = useDomainHomeCarousel({
-	slides,
+	slides: carouselSlides,
 	interval: () => config.value.interval,
 	active: () => props.active,
 	visible: () => visibility.value === 'visible',
@@ -82,7 +152,7 @@ const poster = computed(() =>
 	resolveDomainImageUrl(currentSlide.value?.poster, store.activeDomain?.origin),
 )
 const remoteVideoSource = computed<string | null>((previous) => {
-	if (currentFailed.value) return null
+	if (currentFailed.value || !allowsServerVideo(background.value)) return null
 	const url = resolveDomainImageUrl(currentSlide.value?.video, store.activeDomain?.origin)
 	if (paused.value && poster.value && previous !== url) return null
 	return url
@@ -109,6 +179,21 @@ const videoSource = useDomainHomeVideo(remoteVideoSource, playableVideoUrl, (url
 	if (url.startsWith('blob:')) window.setTimeout(() => URL.revokeObjectURL(url), 1500)
 })
 const showPlay = computed(() => paused.value || currentFailed.value)
+const showCarousel = computed(
+	() =>
+		carouselSlides.value.length > 1 ||
+		(!!currentSlide.value?.video && allowsServerVideo(background.value)),
+)
+const customVideoPlaying = computed(
+	() =>
+		props.active && visibility.value === 'visible' && reducedMotion.value !== 'reduce',
+)
+watch([() => [...customVideos.value], customVideoPlaying], ([elements, playing]) => {
+	for (const element of elements) {
+		if (playing) element.play().catch(() => {})
+		else element.pause()
+	}
+})
 /**
  * The video stays transparent over its poster until it is playing and has
  * presented a decoded frame; WebKit otherwise paints a half-decoded first
@@ -171,9 +256,16 @@ function onFocusOut(event: FocusEvent) {
 			'domain-home-preview': preview,
 			'domain-home-inactive': !active,
 		}"
-		:style="{ '--domain-home-overlay': config.overlay / 100 }"
+		:style="{
+			'--domain-home-overlay': homeBackgroundOverlay(background, config.overlay),
+			'--domain-home-blur': `${background.blur}px`,
+		}"
 	>
-		<div class="domain-home-scenery" aria-hidden="true">
+		<div
+			class="domain-home-scenery"
+			:class="{ 'domain-home-scenery-blurred': background.blur > 0 }"
+			aria-hidden="true"
+		>
 			<DomainImg
 				v-for="(slide, index) in slides"
 				:key="`${slide.id}:${slide.poster || slide.image}`"
@@ -204,6 +296,29 @@ function onFocusOut(event: FocusEvent) {
 					@error="onVideoError"
 				/>
 			</Transition>
+			<template v-for="layer in customLayers" :key="layer.url">
+				<img
+					v-if="layer.kind === 'image'"
+					:src="layer.url"
+					alt=""
+					class="domain-home-background"
+					:class="{ 'is-current': layer.ready }"
+					@load="revealLayer(layer.url)"
+				/>
+				<video
+					v-else
+					ref="customVideos"
+					:src="layer.url"
+					:autoplay="customVideoPlaying"
+					loop
+					muted
+					playsinline
+					class="domain-home-background"
+					:class="{ 'is-current': layer.ready }"
+					@playing="onCustomVideoPlaying($event, layer.url)"
+					@loadeddata="!customVideoPlaying && revealLayer(layer.url)"
+				/>
+			</template>
 		</div>
 		<div class="domain-home-shade" aria-hidden="true" />
 		<header class="domain-home-header shrink-0">
@@ -251,7 +366,7 @@ function onFocusOut(event: FocusEvent) {
 		</div>
 
 		<nav
-			v-if="slides.length > 1 || currentSlide?.video"
+			v-if="showCarousel"
 			class="domain-home-carousel shrink-0"
 			:aria-label="formatMessage(messages.home)"
 			@mouseenter="hovering = true"
@@ -260,7 +375,7 @@ function onFocusOut(event: FocusEvent) {
 			@focusout="onFocusOut"
 		>
 			<button
-				v-if="slides.length > 1"
+				v-if="carouselSlides.length > 1"
 				type="button"
 				class="domain-home-circle"
 				:aria-label="formatMessage(messages.previous)"
@@ -268,12 +383,12 @@ function onFocusOut(event: FocusEvent) {
 			>
 				<ChevronLeftIcon />
 			</button>
-			<div v-if="slides.length > 1" class="domain-home-dots">
+			<div v-if="carouselSlides.length > 1" class="domain-home-dots">
 				<button
-					v-for="(slide, index) in slides"
+					v-for="(slide, index) in carouselSlides"
 					:key="slide.id"
 					type="button"
-					:aria-label="formatMessage(messages.slide, { index: index + 1, total: slides.length })"
+					:aria-label="formatMessage(messages.slide, { index: index + 1, total: carouselSlides.length })"
 					:aria-current="index === slideIndex ? 'true' : undefined"
 					@click="changeSlide(index)"
 				>
@@ -281,7 +396,7 @@ function onFocusOut(event: FocusEvent) {
 				</button>
 			</div>
 			<button
-				v-if="slides.length > 1"
+				v-if="carouselSlides.length > 1"
 				type="button"
 				class="domain-home-circle"
 				:aria-label="formatMessage(messages.next)"
@@ -401,6 +516,10 @@ function onFocusOut(event: FocusEvent) {
 .domain-home-background.domain-home-video-enter-from,
 .domain-home-background.domain-home-video-leave-to {
 	opacity: 0;
+}
+.domain-home-scenery-blurred {
+	filter: blur(var(--domain-home-blur));
+	transform: scale(1.06);
 }
 .domain-home-shade {
 	background:
