@@ -34,10 +34,13 @@ export abstract class AbstractWebNotificationManager {
 		const existingNotif = this.findExistingNotification(notification)
 
 		if (existingNotif) {
+			// A toast that already closed starts counting again; only repeats
+			// while it is still on screen show "×N".
+			const wasShowing = !existingNotif.collapsed
 			existingNotif.createdAt = Date.now()
 			existingNotif.collapsed = false
 			this.refreshNotificationTimer(existingNotif)
-			existingNotif.count = (existingNotif.count || 0) + 1
+			existingNotif.count = wasShowing ? (existingNotif.count || 0) + 1 : 1
 			return existingNotif
 		}
 
