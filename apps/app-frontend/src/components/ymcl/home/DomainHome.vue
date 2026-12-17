@@ -87,9 +87,27 @@ const remoteVideoSource = computed<string | null>((previous) => {
 	if (paused.value && poster.value && previous !== url) return null
 	return url
 })
-const videoSource = useDomainHomeVideo(remoteVideoSource, async (url) =>
-	convertFileSrc(await ymcl.cacheHomeVideo(url)),
-)
+/**
+ * Plays the cached file from an in-memory blob: WebKit's ranged reads over the
+ * asset protocol rendered a garbled band with a green lower half. Files over
+ * the inline limit (or a failed read) keep the asset URL.
+ */
+async function playableVideoUrl(url: string) {
+	const path = await ymcl.cacheHomeVideo(url)
+	try {
+		const bytes = await ymcl.homeVideoBytes(path)
+		if (bytes.byteLength > 0) {
+			return URL.createObjectURL(new Blob([bytes], { type: 'video/mp4' }))
+		}
+	} catch (error) {
+		console.warn('[home video] falling back to the asset protocol', error)
+	}
+	return convertFileSrc(path)
+}
+const videoSource = useDomainHomeVideo(remoteVideoSource, playableVideoUrl, (url) => {
+	// Let the 1 s fade-out finish before the old video loses its data.
+	if (url.startsWith('blob:')) window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+})
 const showPlay = computed(() => paused.value || currentFailed.value)
 /**
  * The video stays transparent over its poster until it is playing and has

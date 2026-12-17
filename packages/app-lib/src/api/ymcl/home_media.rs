@@ -364,6 +364,39 @@ async fn ensure_video(
     }
 }
 
+/// Largest cached background video handed to the webview in one piece.
+pub const MAX_INLINE_VIDEO_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Reads a cached background video whole so the webview can play it from a
+/// blob URL instead of ranged asset-protocol reads, which WebKit decoded as a
+/// garbled band over a green lower half. Only files inside the home-video
+/// cache are served; `None` when the file is over the inline limit.
+pub async fn read_cached_video(path: &str) -> crate::Result<Option<Vec<u8>>> {
+    let state = crate::State::get().await?;
+    let root = state.directories.caches_dir().join("ymcl-home-videos");
+    read_inline_video(&root, std::path::Path::new(path), MAX_INLINE_VIDEO_BYTES)
+        .await
+}
+
+async fn read_inline_video(
+    root: &std::path::Path,
+    path: &std::path::Path,
+    limit: u64,
+) -> crate::Result<Option<Vec<u8>>> {
+    let root = tokio::fs::canonicalize(root).await?;
+    let file = tokio::fs::canonicalize(path).await?;
+    if !file.starts_with(&root) {
+        return Err(crate::ErrorKind::InputError(
+            "Not a cached background video".to_string(),
+        )
+        .into());
+    }
+    if tokio::fs::metadata(&file).await?.len() > limit {
+        return Ok(None);
+    }
+    Ok(Some(tokio::fs::read(&file).await?))
+}
+
 /// Returns a local path, revalidating daily and retaining the last complete copy offline.
 pub async fn cache_video(raw: &str) -> crate::Result<String> {
     let url = video_url(raw)?;
@@ -411,6 +444,36 @@ pub async fn cache_video(raw: &str) -> crate::Result<String> {
 mod tests {
     use super::*;
     use tokio::io::AsyncReadExt;
+
+    #[tokio::test]
+    async fn inline_video_reads_whole_cached_files_only() {
+        let base = std::env::temp_dir()
+            .join(format!("ymcl-inline-video-{}", uuid::Uuid::new_v4()));
+        let root = base.join("ymcl-home-videos");
+        tokio::fs::create_dir_all(root.join("ab")).await.unwrap();
+        let inside = root.join("ab").join("v.mp4");
+        tokio::fs::write(&inside, vec![7u8; 4096]).await.unwrap();
+        let outside = base.join("secret.txt");
+        tokio::fs::write(&outside, b"no").await.unwrap();
+
+        let bytes = read_inline_video(&root, &inside, 1 << 20).await.unwrap();
+        assert_eq!(bytes.map(|b| b.len()), Some(4096));
+        assert_eq!(
+            read_inline_video(&root, &inside, 1024).await.unwrap(),
+            None
+        );
+        assert!(read_inline_video(&root, &outside, 1 << 20).await.is_err());
+        assert!(
+            read_inline_video(
+                &root,
+                &root.join("ab/../../secret.txt"),
+                1 << 20
+            )
+            .await
+            .is_err()
+        );
+        let _ = tokio::fs::remove_dir_all(&base).await;
+    }
     use tokio::net::TcpListener;
 
     async fn server(

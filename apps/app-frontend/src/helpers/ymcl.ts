@@ -639,6 +639,9 @@ export const ymcl = {
 	manifest: () => invoke<YmclManifest | null>('plugin:ymcl|ymcl_manifest_get'),
 	refreshManifest: () => invoke<YmclManifest | null>('plugin:ymcl|ymcl_manifest_refresh'),
 	cacheHomeVideo: (url: string) => invoke<string>('plugin:ymcl|ymcl_home_video_cache', { url }),
+	/** The cached video file whole; empty when too large to play from memory. */
+	homeVideoBytes: (path: string) =>
+		invoke<ArrayBuffer>('plugin:ymcl|ymcl_home_video_bytes', { path }),
 	simpleModeUnlocked: () => invoke<string[]>('plugin:ymcl|ymcl_simple_mode_unlocked'),
 	unlockSimpleMode: (domainId: string) =>
 		invoke<string[]>('plugin:ymcl|ymcl_simple_mode_unlock', { domainId }),

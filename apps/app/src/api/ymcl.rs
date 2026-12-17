@@ -33,6 +33,7 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_manifest_get,
             ymcl_manifest_refresh,
             ymcl_home_video_cache,
+            ymcl_home_video_bytes,
             ymcl_simple_mode_unlocked,
             ymcl_simple_mode_unlock,
             ymcl_data_fetch,
@@ -99,6 +100,18 @@ pub async fn ymcl_domains_state() -> Result<YmclDomainsState> {
 #[tauri::command]
 pub async fn ymcl_home_video_cache(url: String) -> Result<String> {
     Ok(theseus::ymcl::home_media::cache_video(&url).await?)
+}
+
+/// The cached video as raw bytes (an ArrayBuffer in JS); empty when it is too
+/// large to play from memory.
+#[tauri::command]
+pub async fn ymcl_home_video_bytes(
+    path: String,
+) -> Result<tauri::ipc::Response> {
+    let bytes = theseus::ymcl::home_media::read_cached_video(&path)
+        .await?
+        .unwrap_or_default();
+    Ok(tauri::ipc::Response::new(bytes))
 }
 
 // Add a domain by probing its adapter capabilities

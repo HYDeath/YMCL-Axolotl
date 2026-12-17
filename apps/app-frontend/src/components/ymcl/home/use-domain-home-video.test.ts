@@ -84,3 +84,32 @@ test('local sources bypass downloads and disposal prevents late playback', async
 	await nextTick()
 	assert.equal(playback.value, null)
 })
+
+test('cached URLs are released when replaced, discarded late or disposed', async () => {
+	const scope = effectScope()
+	const released: string[] = []
+	const late = deferred()
+	const source = ref<string | null>('https://domain.test/a.mp4')
+	const playback = scope.run(() =>
+		useDomainHomeVideo(
+			source,
+			async (url) => (url.endsWith('late.mp4') ? late.promise : `blob:${url}`),
+			(url) => released.push(url),
+		),
+	)!
+	await nextTick()
+	assert.equal(playback.value, 'blob:https://domain.test/a.mp4')
+	source.value = 'https://domain.test/late.mp4'
+	assert.deepEqual(released, ['blob:https://domain.test/a.mp4'])
+	source.value = 'https://domain.test/b.mp4'
+	late.resolve('blob:late')
+	await new Promise((resolve) => setTimeout(resolve, 0))
+	assert.deepEqual(released, ['blob:https://domain.test/a.mp4', 'blob:late'])
+	assert.equal(playback.value, 'blob:https://domain.test/b.mp4')
+	scope.stop()
+	assert.deepEqual(released, [
+		'blob:https://domain.test/a.mp4',
+		'blob:late',
+		'blob:https://domain.test/b.mp4',
+	])
+})
