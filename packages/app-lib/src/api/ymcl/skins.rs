@@ -388,6 +388,46 @@ pub async fn delete_skin(
     Ok(())
 }
 
+/// Renames a wardrobe skin (`kind = skins`) or cape (`kind = capes`) via
+/// `PATCH /closet/{profileId}/{kind}/{id}` with `{"name": "..."}`.
+pub async fn rename_texture(
+    domain_id: &str,
+    profile_id: &str,
+    kind: &str,
+    item_id: &str,
+    name: &str,
+) -> crate::Result<()> {
+    let kind = match kind {
+        "skins" | "skin" => "skins",
+        "capes" | "cape" => "capes",
+        other => {
+            return Err(crate::ErrorKind::InputError(format!(
+                "Unknown wardrobe item kind: {other}"
+            ))
+            .into());
+        }
+    };
+    let name = name.trim();
+    if name.is_empty() || name.chars().count() > 32 {
+        return Err(crate::ErrorKind::InputError(
+            "名称需为 1–32 个字符".to_string(),
+        )
+        .into());
+    }
+    skins_request(
+        domain_id,
+        Method::PATCH,
+        &format!(
+            "/closet/{}/{kind}/{}",
+            urlencoding::encode(profile_id),
+            urlencoding::encode(item_id),
+        ),
+        Some(serde_json::json!({ "name": name })),
+    )
+    .await?;
+    Ok(())
+}
+
 /// Fetches a page of the public skin library (YAP §6.11).
 pub async fn fetch_library(
     domain_id: &str,

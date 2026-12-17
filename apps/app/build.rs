@@ -904,6 +904,7 @@ fn main() {
                         "ymcl_skin_upload",
                         "ymcl_cape_upload",
                         "ymcl_skin_delete",
+                        "ymcl_skin_rename",
                         "ymcl_skin_library",
                         "ymcl_skin_collect",
                         "ymcl_skin_texture",

@@ -4,7 +4,10 @@ import { test } from 'node:test'
 import {
 	bytesToBase64,
 	checkTextureUpload,
+	defaultTextureName,
+	MAX_TEXTURE_NAME_LENGTH,
 	MAX_TEXTURE_UPLOAD_BYTES,
+	normalizeTextureName,
 	readPngSize,
 } from './skin-upload-validation.ts'
 
@@ -62,4 +65,21 @@ test('bytesToBase64 encodes large files without overflowing the argument limit',
 	const bytes = new Uint8Array(200 * 1024).map((_, index) => index % 251)
 	assert.equal(bytesToBase64(bytes), Buffer.from(bytes).toString('base64'))
 	assert.equal(bytesToBase64([137, 80, 78, 71]), Buffer.from([137, 80, 78, 71]).toString('base64'))
+})
+
+test('defaultTextureName keeps meaningful file names and replaces placeholders', () => {
+	assert.equal(defaultTextureName('Cool_Knight-v2.png', 'skin'), 'Cool Knight v2')
+	assert.equal(defaultTextureName('/Users/a/Downloads/夏日 泳装.PNG', 'skin'), '夏日 泳装')
+	assert.equal(defaultTextureName('IMG_2024.png', 'skin'), '我的皮肤 1')
+	assert.equal(defaultTextureName('skin (3).png', 'skin', ['我的皮肤 1']), '我的皮肤 2')
+	assert.equal(defaultTextureName('3f2a9c0de1b2.png', 'cape'), '我的披风 1')
+	assert.equal(defaultTextureName('0b096162-b40a-daf9-8c2d-0b529598a695.png', 'skin'), '我的皮肤 1')
+	assert.equal(defaultTextureName('12345.png', 'skin'), '我的皮肤 1')
+	assert.equal(defaultTextureName(`${'z'.repeat(40)}.png`, 'skin').length, MAX_TEXTURE_NAME_LENGTH)
+})
+
+test('normalizeTextureName trims, collapses spaces and caps length', () => {
+	assert.equal(normalizeTextureName('  a   b  '), 'a b')
+	assert.equal(normalizeTextureName('名'.repeat(40)).length, MAX_TEXTURE_NAME_LENGTH)
+	assert.equal(normalizeTextureName('   '), '')
 })

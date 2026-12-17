@@ -61,6 +61,7 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_skin_upload,
             ymcl_cape_upload,
             ymcl_skin_delete,
+            ymcl_skin_rename,
             ymcl_skin_library,
             ymcl_skin_collect,
             ymcl_skin_texture,
@@ -673,6 +674,26 @@ pub async fn ymcl_skin_delete(
         theseus::ymcl::skins::delete_skin(&domain_id, &profile_id, &skin_id)
             .await?,
     )
+}
+
+// Rename a wardrobe skin or cape
+// invoke('plugin:ymcl|ymcl_skin_rename', { domainId, profileId, kind, itemId, name })
+#[tauri::command]
+pub async fn ymcl_skin_rename(
+    domain_id: String,
+    profile_id: String,
+    kind: String,
+    item_id: String,
+    name: String,
+) -> Result<()> {
+    Ok(theseus::ymcl::skins::rename_texture(
+        &domain_id,
+        &profile_id,
+        &kind,
+        &item_id,
+        &name,
+    )
+    .await?)
 }
 
 // Fetch a page of the domain's public skin library

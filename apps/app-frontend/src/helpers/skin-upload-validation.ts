@@ -51,3 +51,50 @@ export function bytesToBase64(bytes: Uint8Array | ArrayLike<number>): string {
 	}
 	return btoa(binary)
 }
+
+/** Longest wardrobe item name, matching common skin sites. */
+export const MAX_TEXTURE_NAME_LENGTH = 32
+
+/** Trims, collapses whitespace and caps a name at {@link MAX_TEXTURE_NAME_LENGTH} characters. */
+export function normalizeTextureName(name: string): string {
+	return Array.from(name.replace(/\s+/g, ' ').trim())
+		.slice(0, MAX_TEXTURE_NAME_LENGTH)
+		.join('')
+		.trim()
+}
+
+const MEANINGLESS_NAME =
+	/^(?:img|image|dsc|dcim|pxl|photo|screenshot|screen shot|截图|屏幕截图|skin|cape|texture|download|untitled|new|default|char|steve|alex)?[\s\d._-]*(?:\(\d+\))?$/i
+const RANDOM_TOKEN = /^(?:[0-9a-f]{8,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i
+
+/**
+ * Suggests a name for an uploaded file: its base name tidied up, or
+ * 「我的皮肤 N」/「我的披风 N」 when the file name is a camera, random or
+ * placeholder name. `taken` lists names already in the wardrobe.
+ */
+export function defaultTextureName(
+	filename: string,
+	kind: 'skin' | 'cape',
+	taken: readonly string[] = [],
+): string {
+	const base = filename
+		.replace(/^.*[\\/]/, '')
+		.replace(/\.[^.]+$/, '')
+		.replace(/[_]+/g, ' ')
+		.replace(/(?<=\S)-(?=\S)/g, ' ')
+	const cleaned = normalizeTextureName(base)
+	const compact = cleaned.replace(/\s+/g, '')
+	if (
+		cleaned &&
+		/[\p{L}]/u.test(cleaned) &&
+		!MEANINGLESS_NAME.test(cleaned) &&
+		!RANDOM_TOKEN.test(compact)
+	) {
+		return cleaned
+	}
+	const prefix = kind === 'cape' ? '我的披风' : '我的皮肤'
+	const used = new Set(taken.map((name) => name.trim()))
+	let index = 1
+	while (used.has(`${prefix} ${index}`)) index++
+	return `${prefix} ${index}`
+}

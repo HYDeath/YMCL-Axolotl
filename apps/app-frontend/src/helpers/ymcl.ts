@@ -751,6 +751,14 @@ export const ymcl = {
 		}),
 	skinDelete: (domainId: string, profileId: string, skinId: string) =>
 		invoke<void>('plugin:ymcl|ymcl_skin_delete', { domainId, profileId, skinId }),
+	skinRename: (
+		domainId: string,
+		profileId: string,
+		kind: 'skins' | 'capes',
+		itemId: string,
+		name: string,
+	) =>
+		invoke<void>('plugin:ymcl|ymcl_skin_rename', { domainId, profileId, kind, itemId, name }),
 	skinLibrary: (domainId: string, page: number, limit = 24) =>
 		invoke<YmclLibraryPage>('plugin:ymcl|ymcl_skin_library', { domainId, page, limit }),
 	skinCollect: (domainId: string, profileId: string, hash: string, name?: string) =>

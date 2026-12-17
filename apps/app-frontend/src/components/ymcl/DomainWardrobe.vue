@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckIcon, PlusIcon, SpinnerIcon, TrashIcon } from '@modrinth/assets'
+import { CheckIcon, EditIcon, PlusIcon, SpinnerIcon, TrashIcon } from '@modrinth/assets'
 import {
 	ButtonStyled,
 	Combobox,
@@ -21,6 +21,9 @@ import { generateSkinPreviews } from '@/helpers/rendering/skin-preview-renderer'
 import {
 	bytesToBase64,
 	checkTextureUpload,
+	defaultTextureName,
+	MAX_TEXTURE_NAME_LENGTH,
+	normalizeTextureName,
 	type TextureUploadProblem,
 } from '@/helpers/skin-upload-validation'
 import {
@@ -152,8 +155,32 @@ const messages = defineMessages({
 		defaultMessage: 'Name',
 	},
 	namePlaceholder: {
-		id: 'app.skins.domain.upload.name-placeholder',
-		defaultMessage: 'Optional display name',
+		id: 'app.skins.domain.upload.name-placeholder-required',
+		defaultMessage: '给它起个名字（最多 32 个字）',
+	},
+	nameRequired: {
+		id: 'app.skins.domain.upload.name-required',
+		defaultMessage: '请填写名称。',
+	},
+	renameAction: {
+		id: 'app.skins.domain.rename.action',
+		defaultMessage: '重命名',
+	},
+	renameTitle: {
+		id: 'app.skins.domain.rename.title',
+		defaultMessage: '重命名',
+	},
+	renameSave: {
+		id: 'app.skins.domain.rename.save',
+		defaultMessage: '保存',
+	},
+	renameSuccess: {
+		id: 'app.skins.domain.rename.success',
+		defaultMessage: '已重命名',
+	},
+	renameFailed: {
+		id: 'app.skins.domain.rename.failed',
+		defaultMessage: '重命名失败：{message}',
 	},
 	modelLabel: {
 		id: 'app.skins.domain.upload.model-label',
@@ -291,6 +318,13 @@ const uploadFilename = ref('skin.png')
 const uploading = ref(false)
 const uploadError = ref<string | null>(null)
 const uploadModalOpen = ref(false)
+/** The last suggested name, replaced on the next pick unless the user edited it. */
+let suggestedUploadName = ''
+const renameModal = useTemplateRef<InstanceType<typeof NewModal>>('renameModal')
+const renameTarget = ref<{ kind: 'skins' | 'capes'; id: string } | null>(null)
+const renameValue = ref('')
+const renameError = ref<string | null>(null)
+const renaming = ref(false)
 const skinToDelete = ref<YmclClosetSkin | null>(null)
 
 const activeProfile = computed(
@@ -543,6 +577,7 @@ async function collectEntry(entry: YmclLibraryEntry) {
 function openUploadModal(kind: 'skin' | 'cape' = 'skin') {
 	uploadKind.value = kind
 	uploadName.value = ''
+	suggestedUploadName = ''
 	uploadDataUrl.value = null
 	uploadFilename.value = kind === 'cape' ? 'cape.png' : 'skin.png'
 	uploadModel.value = 'classic'
@@ -634,6 +669,13 @@ async function prepareUpload(bytes: Uint8Array, filename: string) {
 		return
 	}
 	uploadError.value = null
+	if (!uploadName.value.trim() || uploadName.value === suggestedUploadName) {
+		const taken = [...(closet.value?.skins ?? []), ...(closet.value?.capes ?? [])].map(
+			(item) => item.name ?? '',
+		)
+		suggestedUploadName = defaultTextureName(filename, uploadKind.value, taken)
+		uploadName.value = suggestedUploadName
+	}
 	try {
 		const original = `data:image/png;base64,${bytesToBase64(bytes)}`
 		uploadFilename.value = filename || (uploadKind.value === 'cape' ? 'cape.png' : 'skin.png')
@@ -664,6 +706,11 @@ async function confirmUpload() {
 		reportUploadError(formatMessage(messages.noFile))
 		return
 	}
+	const name = normalizeTextureName(uploadName.value)
+	if (!name) {
+		reportUploadError(formatMessage(messages.nameRequired))
+		return
+	}
 	uploading.value = true
 	uploadError.value = null
 	try {
@@ -673,7 +720,7 @@ async function confirmUpload() {
 				activeProfileId.value,
 				uploadDataUrl.value,
 				uploadFilename.value,
-				uploadName.value.trim() || undefined,
+				name,
 			)
 			addNotification({ type: 'success', title: formatMessage(messages.uploadCapeSuccess) })
 		} else {
@@ -683,7 +730,7 @@ async function confirmUpload() {
 				uploadDataUrl.value,
 				uploadModel.value,
 				uploadFilename.value,
-				uploadName.value.trim() || undefined,
+				name,
 			)
 			addNotification({ type: 'success', title: formatMessage(messages.uploadSuccess) })
 		}
@@ -699,6 +746,36 @@ async function confirmUpload() {
 		)
 	} finally {
 		uploading.value = false
+	}
+}
+
+function openRename(kind: 'skins' | 'capes', item: { id: string; name?: string | null }) {
+	renameTarget.value = { kind, id: item.id }
+	renameValue.value = item.name ?? ''
+	renameError.value = null
+	renameModal.value?.show()
+}
+
+async function saveRename() {
+	const target = renameTarget.value
+	if (!target || !activeProfileId.value || renaming.value) return
+	const name = normalizeTextureName(renameValue.value)
+	if (!name) {
+		renameError.value = formatMessage(messages.nameRequired)
+		return
+	}
+	renaming.value = true
+	renameError.value = null
+	try {
+		await ymcl.skinRename(props.domainId, activeProfileId.value, target.kind, target.id, name)
+		addNotification({ type: 'success', title: formatMessage(messages.renameSuccess) })
+		renameModal.value?.hide()
+		await load()
+	} catch (error) {
+		console.error('[skin rename]', error)
+		renameError.value = formatMessage(messages.renameFailed, { message: ymclErrorMessage(error) })
+	} finally {
+		renaming.value = false
 	}
 }
 
@@ -870,6 +947,14 @@ const tabLinks = computed(() => [
 									{{ formatMessage(messages.equippedBadge) }}
 								</div>
 								<span
+									class="absolute right-12 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
+									role="button"
+									:aria-label="formatMessage(messages.renameAction)"
+									@click.stop="openRename('skins', skin)"
+								>
+									<EditIcon class="size-4 text-contrast" />
+								</span>
+								<span
 									class="absolute right-2 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
 									role="button"
 									@click.stop="confirmDeleteSkin(skin)"
@@ -929,6 +1014,14 @@ const tabLinks = computed(() => [
 									<CheckIcon class="size-3" />
 									{{ formatMessage(messages.equippedBadge) }}
 								</div>
+								<span
+									class="absolute right-2 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
+									role="button"
+									:aria-label="formatMessage(messages.renameAction)"
+									@click.stop="openRename('capes', cape)"
+								>
+									<EditIcon class="size-4 text-contrast" />
+								</span>
 							</div>
 							<span class="truncate px-1 text-sm font-medium text-primary">
 								{{ cape.name ?? cape.id }}
@@ -1040,6 +1133,8 @@ const tabLinks = computed(() => [
 						</label>
 						<input
 							v-model="uploadName"
+							required
+							:maxlength="MAX_TEXTURE_NAME_LENGTH"
 							class="w-full rounded-lg border border-surface-5 bg-bg-raised p-2 text-primary"
 							:placeholder="formatMessage(messages.namePlaceholder)"
 						/>
@@ -1069,6 +1164,27 @@ const tabLinks = computed(() => [
 						</button>
 					</ButtonStyled>
 				</div>
+			</NewModal>
+			<NewModal ref="renameModal" :header="formatMessage(messages.renameTitle)">
+				<form
+					class="flex w-[min(24rem,calc(95vw-10rem))] flex-col gap-3"
+					@submit.prevent="saveRename"
+				>
+					<input
+						v-model="renameValue"
+						required
+						:maxlength="MAX_TEXTURE_NAME_LENGTH"
+						class="w-full rounded-lg border border-surface-5 bg-bg-raised p-2 text-primary"
+						:placeholder="formatMessage(messages.namePlaceholder)"
+					/>
+					<p v-if="renameError" role="alert" class="m-0 text-sm text-red">{{ renameError }}</p>
+					<ButtonStyled color="brand">
+						<button type="submit" :disabled="renaming">
+							<SpinnerIcon v-if="renaming" class="animate-spin" />
+							{{ formatMessage(messages.renameSave) }}
+						</button>
+					</ButtonStyled>
+				</form>
 			</NewModal>
 			<ConfirmModal
 				ref="deleteModal"
