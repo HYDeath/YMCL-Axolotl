@@ -18378,5 +18378,80 @@
 	},
 	"app.ymcl.landing.line.unreachable": {
 		"message": "线路：暂时无法连接"
+	},
+	"app.settings.home-background.title": {
+		"message": "首页背景"
+	},
+	"app.settings.home-background.description": {
+		"message": "替换服务器在首页下发的背景。服务器更新视频后，你的选择保持不变。"
+	},
+	"app.settings.home-background.mode.server": {
+		"message": "服务器默认"
+	},
+	"app.settings.home-background.mode.image": {
+		"message": "本地图片"
+	},
+	"app.settings.home-background.mode.video": {
+		"message": "本地视频"
+	},
+	"app.settings.home-background.mode.static": {
+		"message": "纯静态（性能模式）"
+	},
+	"app.settings.home-background.formats": {
+		"message": "图片支持 PNG、JPG、WebP，最大 20 MB；视频支持 MP4、WebM，最大 200 MB。纯静态模式只显示服务器海报，不播放视频。"
+	},
+	"app.settings.home-background.current-image": {
+		"message": "图片：{name}"
+	},
+	"app.settings.home-background.current-video": {
+		"message": "视频：{name}"
+	},
+	"app.settings.home-background.imported-file": {
+		"message": "已导入的文件"
+	},
+	"app.settings.home-background.replace": {
+		"message": "更换文件"
+	},
+	"app.settings.home-background.importing": {
+		"message": "正在导入…"
+	},
+	"app.settings.home-background.image-filter": {
+		"message": "图片"
+	},
+	"app.settings.home-background.video-filter": {
+		"message": "视频"
+	},
+	"app.settings.home-background.wrong-image": {
+		"message": "背景图片仅支持 PNG、JPG 或 WebP 格式。"
+	},
+	"app.settings.home-background.wrong-video": {
+		"message": "背景视频仅支持 MP4 或 WebM 格式。"
+	},
+	"app.settings.home-background.import-failed": {
+		"message": "无法使用此文件：{message}"
+	},
+	"app.settings.home-background.imported": {
+		"message": "首页背景已更新"
+	},
+	"app.settings.home-background.dim": {
+		"message": "遮罩暗度"
+	},
+	"app.settings.home-background.dim-description": {
+		"message": "加深背景，让文字更清晰。"
+	},
+	"app.settings.home-background.dim-follows-server": {
+		"message": "拖动滑块前跟随服务器设置。"
+	},
+	"app.settings.home-background.blur": {
+		"message": "背景模糊"
+	},
+	"app.settings.home-background.blur-description": {
+		"message": "可选。模糊首页后面的背景。"
+	},
+	"app.settings.home-background.reset": {
+		"message": "恢复默认"
+	},
+	"app.settings.home-background.reset-description": {
+		"message": "恢复为服务器背景，并删除已导入的文件。"
 	}
 }

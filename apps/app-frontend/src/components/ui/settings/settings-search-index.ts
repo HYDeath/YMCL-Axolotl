@@ -113,6 +113,34 @@ export const settingsSearchEntries: SettingsSearchEntry[] = [
 		),
 	},
 	{
+		id: 'home-background-mode',
+		categoryId: 'home-navigation',
+		targetId: 'settings-target-home-background-mode',
+		label: message('app.settings.home-background.title', 'Home background'),
+		description: message(
+			'app.settings.home-background.description',
+			'Replace the background the server sends on the home page. Your choice is kept when the server changes its video.',
+		),
+	},
+	{
+		id: 'home-background-dim',
+		categoryId: 'home-navigation',
+		targetId: 'settings-target-home-background-dim',
+		label: message('app.settings.home-background.dim', 'Overlay darkness'),
+	},
+	{
+		id: 'home-background-blur',
+		categoryId: 'home-navigation',
+		targetId: 'settings-target-home-background-blur',
+		label: message('app.settings.home-background.blur', 'Background blur'),
+	},
+	{
+		id: 'home-background-reset',
+		categoryId: 'home-navigation',
+		targetId: 'settings-target-home-background-reset',
+		label: message('app.settings.home-background.reset', 'Restore defaults'),
+	},
+	{
 		id: 'appearance-auto-hide-downloads',
 		categoryId: 'home-navigation',
 		targetId: 'settings-target-appearance-auto-hide-downloads',

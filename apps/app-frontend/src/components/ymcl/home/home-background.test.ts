@@ -25,6 +25,8 @@ test('stored preferences are validated and fall back to the server background', 
 		mode: 'video',
 		image: null,
 		video,
+		imageLabel: null,
+		videoLabel: null,
 		dim: 85,
 		blur: 0,
 	})
@@ -32,6 +34,8 @@ test('stored preferences are validated and fall back to the server background', 
 	assert.equal(normalizeHomeBackground({ mode: 'image', image: '../etc/passwd' }).image, null)
 	assert.equal(normalizeHomeBackground({ mode: 'weird' }).mode, 'server')
 	assert.equal(normalizeHomeBackground({ mode: 'static', dim: '40' }).dim, null)
+	assert.equal(normalizeHomeBackground({ video, videoLabel: ' clip.mp4 ' }).videoLabel, 'clip.mp4')
+	assert.equal(normalizeHomeBackground({ imageLabel: 'orphan.png' }).imageLabel, null)
 })
 
 test('only the chosen mode decides the custom file and server video playback', () => {

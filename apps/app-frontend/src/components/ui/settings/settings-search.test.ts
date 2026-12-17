@@ -20,7 +20,7 @@ import {
 
 const settingsComponentFiles: Record<string, readonly string[]> = {
 	interface: ['./AppearanceSettings.vue'],
-	'home-navigation': ['./AppearanceSettings.vue'],
+	'home-navigation': ['./AppearanceSettings.vue', './HomeBackgroundSettings.vue'],
 	'language-translation': ['./LanguageSettings.vue', './TranslationSettings.vue'],
 	ai: ['./AISettings.vue'],
 	'shortcut-settings': ['./KeybindSettings.vue'],

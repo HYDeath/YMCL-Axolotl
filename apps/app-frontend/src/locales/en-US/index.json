@@ -18361,5 +18361,80 @@
 	},
 	"app.ymcl.landing.line.unreachable": {
 		"message": "Line: unreachable right now"
+	},
+	"app.settings.home-background.title": {
+		"message": "Home background"
+	},
+	"app.settings.home-background.description": {
+		"message": "Replace the background the server sends on the home page. Your choice is kept when the server changes its video."
+	},
+	"app.settings.home-background.mode.server": {
+		"message": "Server default"
+	},
+	"app.settings.home-background.mode.image": {
+		"message": "Local image"
+	},
+	"app.settings.home-background.mode.video": {
+		"message": "Local video"
+	},
+	"app.settings.home-background.mode.static": {
+		"message": "Static (performance)"
+	},
+	"app.settings.home-background.formats": {
+		"message": "Images: PNG, JPG or WebP up to 20 MB. Videos: MP4 or WebM up to 200 MB. Static mode shows the server posters without playing videos."
+	},
+	"app.settings.home-background.current-image": {
+		"message": "Image: {name}"
+	},
+	"app.settings.home-background.current-video": {
+		"message": "Video: {name}"
+	},
+	"app.settings.home-background.imported-file": {
+		"message": "imported file"
+	},
+	"app.settings.home-background.replace": {
+		"message": "Choose another file"
+	},
+	"app.settings.home-background.importing": {
+		"message": "Importing…"
+	},
+	"app.settings.home-background.image-filter": {
+		"message": "Images"
+	},
+	"app.settings.home-background.video-filter": {
+		"message": "Videos"
+	},
+	"app.settings.home-background.wrong-image": {
+		"message": "Background images must be PNG, JPG or WebP."
+	},
+	"app.settings.home-background.wrong-video": {
+		"message": "Background videos must be MP4 or WebM."
+	},
+	"app.settings.home-background.import-failed": {
+		"message": "Could not use this file: {message}"
+	},
+	"app.settings.home-background.imported": {
+		"message": "Home background updated"
+	},
+	"app.settings.home-background.dim": {
+		"message": "Overlay darkness"
+	},
+	"app.settings.home-background.dim-description": {
+		"message": "Darkens the background so text stays readable."
+	},
+	"app.settings.home-background.dim-follows-server": {
+		"message": "Follows the server until you move the slider."
+	},
+	"app.settings.home-background.blur": {
+		"message": "Background blur"
+	},
+	"app.settings.home-background.blur-description": {
+		"message": "Optional. Blurs the background behind the home page."
+	},
+	"app.settings.home-background.reset": {
+		"message": "Restore defaults"
+	},
+	"app.settings.home-background.reset-description": {
+		"message": "Go back to the server background and delete imported files."
 	}
 }

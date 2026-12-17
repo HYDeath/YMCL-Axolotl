@@ -11,6 +11,9 @@ export interface HomeBackgroundPreference {
 	image: string | null
 	/** Name of the imported video, as returned by the launcher. */
 	video: string | null
+	/** Original file names, shown in settings only. */
+	imageLabel: string | null
+	videoLabel: string | null
 	/** Overlay darkness 0–85; `null` follows the server. */
 	dim: number | null
 	/** Background blur in pixels, 0–20. */
@@ -27,6 +30,8 @@ export const DEFAULT_HOME_BACKGROUND: Readonly<HomeBackgroundPreference> = Objec
 	mode: 'server',
 	image: null,
 	video: null,
+	imageLabel: null,
+	videoLabel: null,
 	dim: null,
 	blur: 0,
 })
@@ -35,6 +40,10 @@ const MODES: readonly HomeBackgroundMode[] = ['server', 'image', 'video', 'stati
 const NAME = {
 	image: /^image-[0-9a-f]{16}\.(png|jpg|webp)$/,
 	video: /^video-[0-9a-f]{16}\.(mp4|webm)$/,
+}
+
+function label(value: unknown, file: string | null): string | null {
+	return file && typeof value === 'string' && value.trim() ? value.trim().slice(0, 120) : null
 }
 
 function bounded(value: unknown, max: number): number | null {
@@ -57,6 +66,8 @@ export function normalizeHomeBackground(raw: unknown): HomeBackgroundPreference 
 		mode,
 		image,
 		video,
+		imageLabel: label(source.imageLabel, image),
+		videoLabel: label(source.videoLabel, video),
 		dim: bounded(source.dim, HOME_BACKGROUND_MAX_DIM),
 		blur: bounded(source.blur, HOME_BACKGROUND_MAX_BLUR) ?? 0,
 	}
