@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GlobeIcon, ImageIcon, PlayIcon, UndoIcon, UploadIcon, ZapIcon } from '@modrinth/assets'
+import { GaugeIcon,GlobeIcon, ImageIcon, PlayIcon, UndoIcon, UploadIcon } from '@modrinth/assets'
 import {
 	defineMessages,
 	injectNotificationManager,
@@ -110,7 +110,7 @@ const modes: { value: HomeBackgroundMode; label: typeof messages.modeServer; ico
 	{ value: 'server', label: messages.modeServer, icon: GlobeIcon },
 	{ value: 'image', label: messages.modeImage, icon: ImageIcon },
 	{ value: 'video', label: messages.modeVideo, icon: PlayIcon },
-	{ value: 'static', label: messages.modeStatic, icon: ZapIcon },
+	{ value: 'static', label: messages.modeStatic, icon: GaugeIcon },
 ]
 
 const currentFile = computed(() => {
