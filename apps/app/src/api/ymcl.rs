@@ -37,6 +37,7 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_home_background_import,
             ymcl_home_background_resolve,
             ymcl_home_background_clear,
+            ymcl_official_link,
             ymcl_simple_mode_unlocked,
             ymcl_simple_mode_unlock,
             ymcl_data_fetch,
@@ -140,6 +141,15 @@ pub async fn ymcl_home_background_resolve(
 #[tauri::command]
 pub async fn ymcl_home_background_clear() -> Result<()> {
     Ok(theseus::ymcl::home_background::clear().await?)
+}
+
+/// Which site role owns a signed-in Microsoft account, as the domain sees it.
+#[tauri::command]
+pub async fn ymcl_official_link(
+    domain_id: String,
+    account_id: String,
+) -> Result<theseus::ymcl::official_link::OfficialLink> {
+    Ok(theseus::ymcl::official_link::resolve(&domain_id, &account_id).await?)
 }
 
 // Add a domain by probing its adapter capabilities

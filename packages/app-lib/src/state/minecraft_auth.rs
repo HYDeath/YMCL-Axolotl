@@ -854,6 +854,21 @@ impl Credentials {
         Ok(stored.map(Self::from_stored))
     }
 
+    /// Loads one stored account and refreshes its tokens when they are
+    /// expired or about to expire.
+    pub(crate) async fn get_refreshed(
+        account_id: &str,
+        exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
+    ) -> crate::Result<Option<Self>> {
+        let Some(mut credentials) =
+            Self::get_without_refresh(account_id, exec).await?
+        else {
+            return Ok(None);
+        };
+        credentials.refresh(exec).await?;
+        Ok(Some(credentials))
+    }
+
     async fn get_active_with_refresh(
         exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
         refresh: bool,

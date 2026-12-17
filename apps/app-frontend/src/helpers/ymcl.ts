@@ -611,6 +611,12 @@ export interface YmclPackVersionInfo {
 
 export type YmclHomeBackgroundKind = 'image' | 'video'
 
+/** Which site role owns a Microsoft account; `unsupported` when the domain cannot say. */
+export type YmclOfficialLink =
+	| { status: 'linked'; role_name: string }
+	| { status: 'not_linked' }
+	| { status: 'unsupported' }
+
 export interface YmclCustomBackground {
 	kind: YmclHomeBackgroundKind
 	name: string
@@ -686,6 +692,9 @@ export const ymcl = {
 	resolveHomeBackground: (name: string) =>
 		invoke<string | null>('plugin:ymcl|ymcl_home_background_resolve', { name }),
 	clearHomeBackgrounds: () => invoke<void>('plugin:ymcl|ymcl_home_background_clear'),
+	/** Asks the domain which site role owns a signed-in Microsoft account; never links or signs in. */
+	officialLink: (domainId: string, accountId: string) =>
+		invoke<YmclOfficialLink>('plugin:ymcl|ymcl_official_link', { domainId, accountId }),
 	simpleModeUnlocked: () => invoke<string[]>('plugin:ymcl|ymcl_simple_mode_unlocked'),
 	unlockSimpleMode: (domainId: string) =>
 		invoke<string[]>('plugin:ymcl|ymcl_simple_mode_unlock', { domainId }),

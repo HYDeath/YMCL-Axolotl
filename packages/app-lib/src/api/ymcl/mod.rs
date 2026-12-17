@@ -18,6 +18,7 @@ pub mod interop;
 pub mod manifest;
 pub mod mip;
 pub mod official;
+pub mod official_link;
 pub mod p2p;
 pub mod registry;
 pub mod simple_mode;

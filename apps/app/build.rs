@@ -880,6 +880,7 @@ fn main() {
                         "ymcl_home_background_import",
                         "ymcl_home_background_resolve",
                         "ymcl_home_background_clear",
+                        "ymcl_official_link",
                         "ymcl_simple_mode_unlocked",
                         "ymcl_simple_mode_unlock",
                         "ymcl_data_fetch",
