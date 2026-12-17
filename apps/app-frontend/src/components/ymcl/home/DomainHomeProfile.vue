@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ChevronDownIcon, LogInIcon, SpinnerIcon, UsersIcon } from '@modrinth/assets'
+import { ChevronDownIcon, LogInIcon, LogOutIcon, SpinnerIcon, UsersIcon } from '@modrinth/assets'
 import { Avatar, defineMessages, useVIntl } from '@modrinth/ui'
 import { computed, inject, type Ref, ref } from 'vue'
 
@@ -19,6 +19,7 @@ const messages = defineMessages({
 	switchProfile: { id: 'minecraft-account.switch-profile', defaultMessage: 'Switch profile' },
 	notSignedIn: { id: 'minecraft-account.not-signed-in', defaultMessage: 'Not signed in' },
 	signIn: { id: 'minecraft-account.domain-sign-in', defaultMessage: 'Sign in to {domain}' },
+	signOut: { id: 'minecraft-account.sign-out', defaultMessage: 'Sign out' },
 })
 
 function switchProfile() {
@@ -39,37 +40,53 @@ function switchProfile() {
 		<LogInIcon class="size-5" />
 		{{ formatMessage(messages.qqLogin) }}
 	</button>
-	<button
-		v-else-if="accountsCard"
-		type="button"
-		class="flex max-w-full items-center gap-3 rounded-xl border border-solid border-white/15 bg-black/20 px-3 py-2.5 text-left text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
-		:disabled="accountsCard.profileSwitchDisabled"
-		@click="switchProfile"
-	>
-		<Avatar
-			v-if="profile"
-			:src="profile.avatarUrl"
-			size="36px"
-			pixelated
-			:unframed-natural-width="72"
-		/>
-		<UsersIcon v-else class="size-8 shrink-0 text-white/70" />
-		<span class="flex min-w-0 flex-1 flex-col gap-1">
-			<strong class="truncate text-sm font-semibold">
-				{{ profile?.name || formatMessage(messages.notSignedIn) }}
-			</strong>
-			<span class="truncate text-xs text-white/65">
-				{{
-					signedIn
-						? formatMessage(messages.switchProfile)
-						: formatMessage(messages.signIn, { domain: store.activeDomain?.display_name ?? '' })
-				}}
+	<div v-else-if="accountsCard" class="flex max-w-full items-stretch gap-2">
+		<button
+			type="button"
+			class="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-solid border-white/15 bg-black/20 px-3 py-2.5 text-left text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
+			:disabled="accountsCard.profileSwitchDisabled"
+			@click="switchProfile"
+		>
+			<Avatar
+				v-if="profile"
+				:src="profile.avatarUrl"
+				size="36px"
+				pixelated
+				:unframed-natural-width="72"
+			/>
+			<UsersIcon v-else class="size-8 shrink-0 text-white/70" />
+			<span class="flex min-w-0 flex-1 flex-col gap-1">
+				<span class="flex min-w-0 items-center gap-1.5">
+					<strong class="truncate text-sm font-semibold">
+						{{ profile?.name || formatMessage(messages.notSignedIn) }}
+					</strong>
+					<span v-if="profile" :class="profile.tagClass">{{ profile.tag }}</span>
+				</span>
+				<span class="truncate text-xs text-white/65">
+					{{
+						signedIn
+							? formatMessage(messages.switchProfile)
+							: formatMessage(messages.signIn, { domain: store.activeDomain?.display_name ?? '' })
+					}}
+				</span>
 			</span>
-		</span>
-		<SpinnerIcon v-if="accountsCard.profileSwitchPending" class="size-4 shrink-0 animate-spin" />
-		<ChevronDownIcon v-else-if="signedIn" class="size-4 shrink-0 text-white/65" />
-		<LogInIcon v-else class="size-4 shrink-0 text-white/65" />
-	</button>
+			<SpinnerIcon v-if="accountsCard.profileSwitchPending" class="size-4 shrink-0 animate-spin" />
+			<ChevronDownIcon v-else-if="signedIn" class="size-4 shrink-0 text-white/65" />
+			<LogInIcon v-else class="size-4 shrink-0 text-white/65" />
+		</button>
+		<button
+			v-if="signedIn"
+			v-tooltip="formatMessage(messages.signOut)"
+			type="button"
+			class="flex shrink-0 items-center justify-center rounded-xl border border-solid border-white/15 bg-black/20 px-3 text-white/80 transition-colors hover:bg-white/15 hover:text-red disabled:cursor-not-allowed disabled:opacity-50"
+			:aria-label="formatMessage(messages.signOut)"
+			:disabled="accountsCard.signingOut"
+			@click="accountsCard.confirmDomainLogout()"
+		>
+			<SpinnerIcon v-if="accountsCard.signingOut" class="size-4 animate-spin" />
+			<LogOutIcon v-else class="size-4" />
+		</button>
+	</div>
 </template>
 
 <style scoped>
