@@ -11690,6 +11690,60 @@
 	"minecraft-account.remove-account": {
 		"message": "Remove account"
 	},
+	"minecraft-account.site-account": {
+		"message": "Website account"
+	},
+	"minecraft-account.site-signed-out": {
+		"message": "Sign in to play with your website roles."
+	},
+	"minecraft-account.game-accounts": {
+		"message": "Game accounts"
+	},
+	"minecraft-account.current-account": {
+		"message": "Playing with this account"
+	},
+	"minecraft-account.qq-badge": {
+		"message": "QQ"
+	},
+	"minecraft-account.site-badge": {
+		"message": "Website"
+	},
+	"minecraft-account.sign-out": {
+		"message": "Sign out"
+	},
+	"minecraft-account.sign-out.confirm-title": {
+		"message": "Sign out of the website account?"
+	},
+	"minecraft-account.sign-out.confirm-description": {
+		"message": "This signs {name} out of {domain} and removes its website roles from the launcher. Microsoft accounts stay until you remove them."
+	},
+	"minecraft-account.remove-account.confirm-title": {
+		"message": "Remove this account?"
+	},
+	"minecraft-account.remove-account.confirm-description": {
+		"message": "You will need to sign in again to use {name}."
+	},
+	"minecraft-account.add-official-account": {
+		"message": "Add a Microsoft account"
+	},
+	"minecraft-account.official-link.loading": {
+		"message": "Checking which website role this account belongs to…"
+	},
+	"minecraft-account.official-link.linked": {
+		"message": "Linked: {name}"
+	},
+	"minecraft-account.official-link.not-linked-title": {
+		"message": "Microsoft account not set up yet"
+	},
+	"minecraft-account.official-link.not-linked": {
+		"message": "This Microsoft account is not set up on {domain} yet. Sign in with QQ on the website first and set it up to join the server."
+	},
+	"minecraft-account.official-link.unsupported": {
+		"message": "This site cannot look up Microsoft account links yet."
+	},
+	"minecraft-account.official-link.open-website": {
+		"message": "Open website"
+	},
 	"minecraft-account.select-account": {
 		"message": "Select account"
 	},

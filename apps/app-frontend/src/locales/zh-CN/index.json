@@ -11648,7 +11648,7 @@
 		"message": "未登录"
 	},
 	"minecraft-account.official-badge": {
-		"message": "官方"
+		"message": "正版"
 	},
 	"minecraft-account.offline-account": {
 		"message": "Minecraft 离线账户"
@@ -11706,6 +11706,60 @@
 	},
 	"minecraft-account.remove-account": {
 		"message": "移除账户"
+	},
+	"minecraft-account.site-account": {
+		"message": "网站账号"
+	},
+	"minecraft-account.site-signed-out": {
+		"message": "登录网站账号后即可用网站角色进服。"
+	},
+	"minecraft-account.game-accounts": {
+		"message": "游戏账号"
+	},
+	"minecraft-account.current-account": {
+		"message": "正在使用"
+	},
+	"minecraft-account.qq-badge": {
+		"message": "QQ"
+	},
+	"minecraft-account.site-badge": {
+		"message": "网站"
+	},
+	"minecraft-account.sign-out": {
+		"message": "退出登录"
+	},
+	"minecraft-account.sign-out.confirm-title": {
+		"message": "退出网站账号？"
+	},
+	"minecraft-account.sign-out.confirm-description": {
+		"message": "将退出「{domain}」的网站账号「{name}」，并从启动器移除它的网站角色。微软正版账号会保留，需要时可单独移除。"
+	},
+	"minecraft-account.remove-account.confirm-title": {
+		"message": "移除这个账号？"
+	},
+	"minecraft-account.remove-account.confirm-description": {
+		"message": "移除后，需要重新登录才能再次使用「{name}」。"
+	},
+	"minecraft-account.add-official-account": {
+		"message": "添加微软正版账号"
+	},
+	"minecraft-account.official-link.loading": {
+		"message": "正在查询这个正版账号关联的网站角色…"
+	},
+	"minecraft-account.official-link.linked": {
+		"message": "已关联：{name}"
+	},
+	"minecraft-account.official-link.not-linked-title": {
+		"message": "正版账号尚未开通"
+	},
+	"minecraft-account.official-link.not-linked": {
+		"message": "这个正版账号还没在{domain}开通，请先到官网 QQ 登录后开通进服。"
+	},
+	"minecraft-account.official-link.unsupported": {
+		"message": "当前站点暂不支持查询正版关联。"
+	},
+	"minecraft-account.official-link.open-website": {
+		"message": "前往官网"
 	},
 	"minecraft-account.select-account": {
 		"message": "选择账户"

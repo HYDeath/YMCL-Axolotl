@@ -13,57 +13,189 @@
 			</button>
 		</ButtonStyled>
 	</div>
+	<div v-if="!ymclStore.isPersonal" class="mt-2 flex flex-col gap-2">
+		<div
+			class="flex flex-col gap-2 rounded-xl border border-solid border-surface-5 bg-button-bg p-3"
+		>
+			<template v-if="domainSessionName">
+				<span class="text-xs text-secondary">{{ formatMessage(messages.siteAccount) }}</span>
+				<div class="flex min-w-0 items-center gap-2">
+					<span class="min-w-0 truncate font-semibold text-contrast">{{ domainSessionName }}</span>
+					<span :class="accountTagClasses.site">{{ siteBadge }}</span>
+				</div>
+				<ButtonStyled color="red" type="outlined" class="w-full">
+					<button :disabled="signingOut" @click="domainLogoutModal?.show()">
+						<SpinnerIcon v-if="signingOut" class="animate-spin" />
+						<LogOutIcon v-else />
+						{{ formatMessage(messages.signOut) }}
+					</button>
+				</ButtonStyled>
+			</template>
+			<template v-else>
+				<span class="text-sm text-secondary">{{ formatMessage(messages.siteSignedOut) }}</span>
+				<ButtonStyled color="brand" class="w-full">
+					<button :disabled="loginDisabled || offline" @click="showDomainLogin()">
+						<LogInIcon v-if="!loginDisabled" />
+						<SpinnerIcon v-else class="animate-spin" />
+						{{ domainLoginLabel }}
+					</button>
+				</ButtonStyled>
+			</template>
+		</div>
+		<div
+			class="flex flex-col overflow-clip rounded-xl border border-solid border-surface-5 bg-button-bg"
+		>
+			<span class="px-3 pt-2 text-xs text-secondary">{{
+				formatMessage(messages.gameAccounts)
+			}}</span>
+			<p v-if="visibleAccounts.length === 0" class="m-0 px-3 py-2 text-sm text-secondary">
+				{{ formatMessage(messages.notSignedIn) }}
+			</p>
+			<div
+				v-for="account in visibleAccounts"
+				:key="account.account_id"
+				class="flex flex-col"
+				:class="{ 'bg-surface-3': isSelectedAccount(account) }"
+			>
+				<div class="flex items-center gap-1 px-1">
+					<button
+						class="button-base flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-2"
+						:aria-pressed="isSelectedAccount(account)"
+						@click="setAccount(account)"
+					>
+						<Avatar
+							:src="getAccountAvatarUrl(account)"
+							:size="isSelectedAccount(account) ? '36px' : '28px'"
+							pixelated
+							:unframed-natural-width="72"
+						/>
+						<div class="flex min-w-0 flex-1 flex-col text-left">
+							<span
+								class="truncate"
+								:class="isSelectedAccount(account) ? 'font-semibold text-contrast' : 'text-primary'"
+							>
+								{{ account.profile.name }}
+							</span>
+							<span v-if="isSelectedAccount(account)" class="text-xs text-brand">
+								{{ formatMessage(messages.currentAccount) }}
+							</span>
+							<span
+								v-else-if="duplicateAccountNames.has(account.profile.name)"
+								class="truncate text-xs text-secondary"
+							>
+								{{ account.profile.id }}
+							</span>
+						</div>
+						<span :class="accountTagClasses[accountKind(account)]">{{ accountTag(account) }}</span>
+					</button>
+					<button
+						v-tooltip="formatMessage(messages.copyUuid)"
+						type="button"
+						class="button-base cursor-pointer border-0 bg-transparent p-1.5 text-secondary hover:text-brand"
+						@click="copyAccountUuid(account)"
+					>
+						<CopyIcon />
+					</button>
+					<button
+						v-tooltip="formatMessage(messages.removeAccount)"
+						type="button"
+						class="button-base cursor-pointer border-0 bg-transparent p-1.5 text-secondary hover:text-red"
+						@click="askRemoveAccount(account)"
+					>
+						<TrashIcon />
+					</button>
+				</div>
+				<div v-if="officialLinkFor(account)" class="flex flex-col gap-1.5 px-3 pb-2 text-xs">
+					<span
+						v-if="officialLinkFor(account)?.status === 'loading'"
+						class="flex items-center gap-1 text-secondary"
+					>
+						<SpinnerIcon class="size-3 animate-spin" />
+						{{ formatMessage(messages.linkLoading) }}
+					</span>
+					<span v-else-if="officialLinkFor(account)?.status === 'linked'" class="text-green">
+						{{ formatMessage(messages.linked, { name: linkedRoleName(account) }) }}
+					</span>
+					<template v-else-if="officialLinkFor(account)?.status === 'not_linked'">
+						<span class="text-orange">
+							{{
+								formatMessage(messages.notLinked, {
+									domain: ymclStore.activeDomain?.display_name ?? '',
+								})
+							}}
+						</span>
+						<ButtonStyled color="brand" type="outlined" size="small">
+							<button class="self-start" @click="openDomainWebsite()">
+								<ExternalIcon />
+								{{ formatMessage(messages.openWebsite) }}
+							</button>
+						</ButtonStyled>
+					</template>
+					<span
+						v-else-if="officialLinkFor(account)?.status === 'unsupported'"
+						class="text-secondary"
+					>
+						{{ formatMessage(messages.linkUnsupported) }}
+					</span>
+					<span v-else class="flex flex-wrap items-center gap-1 text-red">
+						{{ linkError(account) }}
+						<button
+							type="button"
+							class="cursor-pointer border-0 bg-transparent p-0 text-xs text-brand underline"
+							@click="loadOfficialLink(account, true)"
+						>
+							{{ formatMessage(commonMessages.retryButton) }}
+						</button>
+					</span>
+				</div>
+			</div>
+			<div class="flex flex-col gap-2 p-2">
+				<ButtonStyled v-if="domainSessionName" class="w-full">
+					<button :disabled="profileSwitchBusy || offline" @click="showProfileSwitch()">
+						<SpinnerIcon v-if="profileSwitchBusy" class="animate-spin" />
+						<UsersIcon v-else />
+						{{ formatMessage(messages.switchProfile) }}
+					</button>
+				</ButtonStyled>
+				<ButtonStyled v-if="!offline" class="w-full">
+					<button :disabled="loginDisabled" @click="login()">
+						<PlusIcon />
+						{{ formatMessage(messages.addOfficialAccount) }}
+					</button>
+				</ButtonStyled>
+			</div>
+		</div>
+	</div>
 	<div
-		v-if="visibleAccounts.length === 0"
+		v-else-if="visibleAccounts.length === 0"
 		class="flex flex-col gap-3 bg-button-bg border border-solid border-surface-5 rounded-xl p-3 mt-2"
 	>
 		<span>{{ formatMessage(messages.notSignedIn) }}</span>
-		<template v-if="!ymclStore.isPersonal">
-			<ButtonStyled v-if="domainSessionName" color="brand">
-				<button :disabled="profileSwitchBusy" @click="showProfileSwitch()">
-					<SpinnerIcon v-if="profileSwitchBusy" class="animate-spin" />
-					<UsersIcon v-else />
-					{{ formatMessage(messages.switchProfile) }}
-				</button>
-			</ButtonStyled>
-			<ButtonStyled v-else color="brand">
-				<button :disabled="loginDisabled" @click="showDomainLogin()">
-					<LogInIcon v-if="!loginDisabled" />
-					<SpinnerIcon v-else class="animate-spin" />
-					{{ domainLoginLabel }}
-				</button>
-			</ButtonStyled>
-			<p v-if="domainSessionName" class="m-0 text-xs text-secondary">
-				{{ formatMessage(messages.domainSessionSignedIn, { name: domainSessionName }) }}
-			</p>
-		</template>
-		<template v-else>
-			<ButtonStyled>
-				<button @click="addDomainModal?.show()">
-					<GlobeIcon />
-					{{ formatMessage(messages.addDomain) }}
-				</button>
-			</ButtonStyled>
-			<ButtonStyled v-if="!offline" color="brand">
-				<button color="primary" :disabled="loginDisabled" @click="login()">
-					<LogInIcon v-if="!loginDisabled" />
-					<SpinnerIcon v-else class="animate-spin" />
-					{{ formatMessage(messages.signInToMinecraft) }}
-				</button>
-			</ButtonStyled>
-			<ButtonStyled v-if="!offline">
-				<button :disabled="loginDisabled" @click="showYggdrasilAccountModal()">
-					<PlusIcon />
-					{{ formatMessage(messages.addThirdPartyAccount) }}
-				</button>
-			</ButtonStyled>
-			<ButtonStyled>
-				<button :disabled="loginDisabled" @click="showOfflineAccountModal()">
-					<PlusIcon />
-					{{ formatMessage(messages.addOfflineAccount) }}
-				</button>
-			</ButtonStyled>
-		</template>
+		<ButtonStyled>
+			<button @click="addDomainModal?.show()">
+				<GlobeIcon />
+				{{ formatMessage(messages.addDomain) }}
+			</button>
+		</ButtonStyled>
+		<ButtonStyled v-if="!offline" color="brand">
+			<button color="primary" :disabled="loginDisabled" @click="login()">
+				<LogInIcon v-if="!loginDisabled" />
+				<SpinnerIcon v-else class="animate-spin" />
+				{{ formatMessage(messages.signInToMinecraft) }}
+			</button>
+		</ButtonStyled>
+		<ButtonStyled v-if="!offline">
+			<button :disabled="loginDisabled" @click="showYggdrasilAccountModal()">
+				<PlusIcon />
+				{{ formatMessage(messages.addThirdPartyAccount) }}
+			</button>
+		</ButtonStyled>
+		<ButtonStyled>
+			<button :disabled="loginDisabled" @click="showOfflineAccountModal()">
+				<PlusIcon />
+				{{ formatMessage(messages.addOfflineAccount) }}
+			</button>
+		</ButtonStyled>
 	</div>
 	<Accordion
 		v-else
@@ -136,21 +268,7 @@
 								{{ account.profile.id }}
 							</p>
 						</div>
-						<span v-if="account.account_type === 'offline'" class="text-secondary text-xs shrink-0">
-							{{ formatMessage(messages.offlineBadge) }}
-						</span>
-						<span
-							v-else-if="account.account_type === 'microsoft'"
-							class="text-secondary text-xs shrink-0"
-						>
-							{{ formatMessage(messages.officialBadge) }}
-						</span>
-						<span
-							v-else-if="account.account_type === 'yggdrasil'"
-							class="text-secondary text-xs shrink-0"
-						>
-							{{ account.yggdrasil?.server_name || formatMessage(messages.thirdPartyBadge) }}
-						</span>
+						<span :class="accountTagClasses[accountKind(account)]">{{ accountTag(account) }}</span>
 					</button>
 					<div class="flex shrink-0 items-center">
 						<button
@@ -165,7 +283,7 @@
 							v-tooltip="formatMessage(messages.removeAccount)"
 							type="button"
 							class="button-base border-0 bg-transparent p-1.5 cursor-pointer text-secondary hover:text-red"
-							@click="logout(account)"
+							@click="askRemoveAccount(account)"
 						>
 							<TrashIcon />
 						</button>
@@ -173,55 +291,25 @@
 				</div>
 			</template>
 			<div class="flex flex-col gap-2 px-2 pt-2">
-				<ButtonStyled
-					v-if="!ymclStore.isPersonal && domainSessionName"
-					color="brand"
-					class="w-full"
-				>
-					<button :disabled="profileSwitchBusy" @click="showProfileSwitch()">
-						<SpinnerIcon v-if="profileSwitchBusy" class="animate-spin" />
-						<UsersIcon v-else />
-						{{ formatMessage(messages.switchProfile) }}
-					</button>
-				</ButtonStyled>
-				<ButtonStyled v-else-if="!ymclStore.isPersonal" color="brand" class="w-full">
-					<button :disabled="loginDisabled" @click="showDomainLogin()">
-						<LogInIcon v-if="!loginDisabled" />
-						<SpinnerIcon v-else class="animate-spin" />
-						{{ domainLoginLabel }}
-					</button>
-				</ButtonStyled>
-				<p
-					v-if="!ymclStore.isPersonal && domainSessionName"
-					class="m-0 px-1 text-xs text-secondary"
-				>
-					{{ formatMessage(messages.domainSessionSignedIn, { name: domainSessionName }) }}
-				</p>
-				<ButtonStyled v-if="ymclStore.isPersonal" class="w-full">
+				<ButtonStyled class="w-full">
 					<button @click="addDomainModal?.show()">
 						<GlobeIcon />
 						{{ formatMessage(messages.addDomain) }}
 					</button>
 				</ButtonStyled>
-				<ButtonStyled
-					v-if="ymclStore.isPersonal && visibleAccounts.length > 0 && !offline"
-					class="w-full"
-				>
+				<ButtonStyled v-if="visibleAccounts.length > 0 && !offline" class="w-full">
 					<button :disabled="loginDisabled" @click="login()">
 						<PlusIcon />
 						{{ formatMessage(messages.addMicrosoftAccount) }}
 					</button>
 				</ButtonStyled>
-				<ButtonStyled
-					v-if="ymclStore.isPersonal && visibleAccounts.length > 0 && !offline"
-					class="w-full"
-				>
+				<ButtonStyled v-if="visibleAccounts.length > 0 && !offline" class="w-full">
 					<button :disabled="loginDisabled" @click="showYggdrasilAccountModal()">
 						<PlusIcon />
 						{{ formatMessage(messages.addThirdPartyAccount) }}
 					</button>
 				</ButtonStyled>
-				<ButtonStyled v-if="ymclStore.isPersonal && visibleAccounts.length > 0" class="w-full">
+				<ButtonStyled v-if="visibleAccounts.length > 0" class="w-full">
 					<button :disabled="loginDisabled" @click="showOfflineAccountModal()">
 						<PlusIcon />
 						{{ formatMessage(messages.addOfflineAccount) }}
@@ -231,6 +319,32 @@
 		</div>
 	</Accordion>
 	<MinecraftLoginModal ref="minecraftLoginModal" @complete="onMicrosoftLogin" />
+	<ConfirmModal
+		ref="removeAccountModal"
+		:title="formatMessage(messages.removeConfirmTitle)"
+		:description="
+			formatMessage(messages.removeConfirmDescription, {
+				name: pendingRemoval?.profile.name ?? '',
+			})
+		"
+		:proceed-label="formatMessage(messages.removeAccount)"
+		:markdown="false"
+		@proceed="confirmRemoveAccount()"
+	/>
+	<ConfirmModal
+		ref="domainLogoutModal"
+		:title="formatMessage(messages.signOutConfirmTitle)"
+		:description="
+			formatMessage(messages.signOutConfirmDescription, {
+				name: domainSessionName ?? '',
+				domain: ymclStore.activeDomain?.display_name ?? '',
+			})
+		"
+		:proceed-icon="LogOutIcon"
+		:proceed-label="formatMessage(messages.signOut)"
+		:markdown="false"
+		@proceed="signOutOfDomain()"
+	/>
 	<AddDomainModal ref="addDomainModal" />
 	<DomainLoginModal ref="domainLoginModal" @signed-in="onDomainSignedIn" />
 	<ModalWrapper ref="profileSwitchModal" :header="formatMessage(messages.switchProfileTitle)">
@@ -440,8 +554,10 @@
 <script setup lang="ts">
 import {
 	CopyIcon,
+	ExternalIcon,
 	GlobeIcon,
 	LogInIcon,
+	LogOutIcon,
 	PlusIcon,
 	RadioButtonCheckedIcon,
 	RadioButtonIcon,
@@ -457,6 +573,7 @@ import {
 	ButtonStyled,
 	Checkbox,
 	commonMessages,
+	ConfirmModal,
 	defineMessages,
 	injectNotificationManager,
 	StyledInput,
@@ -464,12 +581,13 @@ import {
 } from '@modrinth/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { listen } from '@tauri-apps/api/event'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import type { Ref } from 'vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import axolotlLogo from '@/assets/xuanji.png'
 import steveSkinTexture from '@/assets/skins/steve.png?inline'
+import axolotlLogo from '@/assets/xuanji.png'
 import MinecraftLoginModal from '@/components/ui/MinecraftLoginModal.vue'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 import AddDomainModal from '@/components/ymcl/AddDomainModal.vue'
@@ -477,7 +595,6 @@ import DomainLoginModal from '@/components/ymcl/DomainLoginModal.vue'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import { accountsForDomain, compareMinecraftAccounts } from '@/helpers/accounts'
 import { trackEvent } from '@/helpers/analytics'
-import { domainYggdrasilRoots, ymcl, ymclErrorMessage } from '@/helpers/ymcl'
 import {
 	add_offline_user,
 	begin_yggdrasil_login,
@@ -496,11 +613,12 @@ import { process_listener } from '@/helpers/events'
 import { getPlayerHeadUrl } from '@/helpers/rendering/batch-skin-renderer.ts'
 import type { Skin } from '@/helpers/skins'
 import { get_available_skins } from '@/helpers/skins'
+import { domainYggdrasilRoots, ymcl, ymclErrorMessage, type YmclOfficialLink } from '@/helpers/ymcl'
 import { handleSevereError } from '@/store/error.js'
 import { useYmclStore } from '@/store/ymcl'
 
 const { formatMessage } = useVIntl()
-const { handleError } = injectNotificationManager()
+const { addNotification, handleError } = injectNotificationManager()
 const { offline, refreshBrowserOffline } = useNetworkStatus()
 const queryClient = useQueryClient()
 const route = useRoute()
@@ -750,8 +868,19 @@ defineExpose({
 	loginDisabled,
 	get selectedProfile() {
 		const account = selectedAccount.value
-		return account ? { name: account.profile.name, avatarUrl: avatarUrl.value } : null
+		return account
+			? {
+					name: account.profile.name,
+					avatarUrl: avatarUrl.value,
+					tag: accountTag(account),
+					tagClass: accountTagClasses[accountKind(account)],
+				}
+			: null
 	},
+	get signingOut() {
+		return signingOut.value
+	},
+	confirmDomainLogout,
 	get profileSwitchPending() {
 		return profileSwitchBusy.value || profileSwitchLoading.value
 	},
@@ -810,6 +939,111 @@ const visibleAccounts = computed(() =>
 const selectedAccount = computed(() =>
 	visibleAccounts.value.find((account) => account.account_id === defaultUser.value),
 )
+
+function isSelectedAccount(account: MinecraftCredential) {
+	return selectedAccount.value?.account_id === account.account_id
+}
+
+/** Inside a domain, Yggdrasil profiles are the site's own roles. */
+type AccountKind = 'site' | 'official' | 'offline' | 'third-party'
+
+function accountKind(account: MinecraftCredential): AccountKind {
+	if (account.account_type === 'microsoft') return 'official'
+	if (account.account_type === 'offline') return 'offline'
+	return ymclStore.isPersonal ? 'third-party' : 'site'
+}
+
+const TAG_BASE = 'shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold'
+const accountTagClasses: Record<AccountKind, string> = {
+	site: `${TAG_BASE} bg-brand-highlight text-brand`,
+	official: `${TAG_BASE} bg-highlight-green text-green`,
+	offline: `${TAG_BASE} bg-surface-4 text-secondary`,
+	'third-party': `${TAG_BASE} bg-highlight-blue text-blue`,
+}
+
+const siteBadge = computed(() =>
+	formatMessage(ymclStore.isLauncherSite ? messages.qqBadge : messages.siteBadge),
+)
+
+function accountTag(account: MinecraftCredential) {
+	switch (accountKind(account)) {
+		case 'official':
+			return formatMessage(messages.officialBadge)
+		case 'offline':
+			return formatMessage(messages.offlineBadge)
+		case 'site':
+			return siteBadge.value
+		default:
+			return account.yggdrasil?.server_name || formatMessage(messages.thirdPartyBadge)
+	}
+}
+
+/**
+ * Which site role each Microsoft account belongs to, per domain. The lookup
+ * only reads: the QQ session stays the site account's only identity.
+ */
+type OfficialLinkState =
+	{ status: 'loading' } | YmclOfficialLink | { status: 'error'; message: string }
+
+const officialLinks = ref(new Map<string, OfficialLinkState>())
+
+function officialLinkKey(accountId: string) {
+	return `${ymclStore.activeDomainId}\n${accountId}`
+}
+
+function officialLinkFor(account: MinecraftCredential) {
+	if (ymclStore.isPersonal || account.account_type !== 'microsoft') return undefined
+	const link = officialLinks.value.get(officialLinkKey(account.account_id))
+	if (link?.status === 'unsupported' && !ymclStore.isLauncherSite) return undefined
+	return link
+}
+
+function linkedRoleName(account: MinecraftCredential) {
+	const link = officialLinkFor(account)
+	return link?.status === 'linked' ? link.role_name : ''
+}
+
+function linkError(account: MinecraftCredential) {
+	const link = officialLinkFor(account)
+	return link?.status === 'error' ? link.message : ''
+}
+
+function setOfficialLink(key: string, link: OfficialLinkState) {
+	officialLinks.value = new Map(officialLinks.value).set(key, link)
+}
+
+async function loadOfficialLink(
+	account: MinecraftCredential,
+	force = false,
+): Promise<YmclOfficialLink | null> {
+	if (ymclStore.isPersonal || account.account_type !== 'microsoft' || offline.value) return null
+	const domainId = ymclStore.activeDomainId
+	const key = officialLinkKey(account.account_id)
+	const known = officialLinks.value.get(key)
+	if (!force && known && known.status !== 'error') return null
+	setOfficialLink(key, { status: 'loading' })
+	try {
+		const link = await ymcl.officialLink(domainId, account.account_id)
+		setOfficialLink(key, link)
+		return link
+	} catch (error) {
+		setOfficialLink(key, { status: 'error', message: ymclErrorMessage(error) })
+		return null
+	}
+}
+
+watch(
+	[visibleAccounts, () => ymclStore.activeDomainId, offline],
+	([list]) => {
+		for (const account of list) void loadOfficialLink(account)
+	},
+	{ immediate: true },
+)
+
+function openDomainWebsite() {
+	const origin = ymclStore.activeDomain?.origin
+	if (origin) void openUrl(origin).catch(handleError)
+}
 
 /** Remembers the selected account per domain so switching domains switches
  * the active account with it. */
@@ -998,6 +1232,16 @@ async function onMicrosoftLogin(account: MinecraftCredential) {
 	try {
 		await setAccount(account)
 		trackEvent('AccountLogIn')
+		const link = await loadOfficialLink(account, true)
+		if (link?.status === 'not_linked') {
+			addNotification({
+				type: 'warning',
+				title: formatMessage(messages.notLinkedTitle),
+				text: formatMessage(messages.notLinked, {
+					domain: ymclStore.activeDomain?.display_name ?? '',
+				}),
+			})
+		}
 	} catch (error) {
 		handleSevereError(error)
 	} finally {
@@ -1322,15 +1566,61 @@ function isDuplicateUuidError(error: unknown) {
 	return rawMessage?.includes('An account with this UUID already exists') ?? false
 }
 
-async function logout(account: MinecraftCredential) {
-	await remove_user(account.account_id).catch(handleError)
+async function selectRemainingAccount() {
 	await refreshValues()
-	if (!selectedAccount.value && accounts.value.length > 0) {
-		await setAccount(accounts.value[0])
+	const next = visibleAccounts.value[0]
+	if (!selectedAccount.value && next) {
+		await setAccount(next)
 	} else {
 		notifyAccountChange()
 	}
+}
+
+async function logout(account: MinecraftCredential) {
+	await remove_user(account.account_id).catch(handleError)
+	await selectRemainingAccount()
 	trackEvent('AccountLogOut')
+}
+
+const removeAccountModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
+const pendingRemoval = ref<MinecraftCredential | null>(null)
+
+function askRemoveAccount(account: MinecraftCredential) {
+	pendingRemoval.value = account
+	removeAccountModal.value?.show()
+}
+
+async function confirmRemoveAccount() {
+	const account = pendingRemoval.value
+	pendingRemoval.value = null
+	if (account) await logout(account)
+}
+
+/**
+ * Ends the domain's QQ session and forgets the site roles it issued, so the
+ * card returns to the QQ sign-in; Microsoft accounts stay until removed.
+ */
+const domainLogoutModal = ref<InstanceType<typeof ConfirmModal> | null>(null)
+const signingOut = ref(false)
+
+async function signOutOfDomain() {
+	if (signingOut.value || ymclStore.isPersonal) return
+	signingOut.value = true
+	try {
+		const siteRoles = visibleAccounts.value.filter((account) => accountKind(account) === 'site')
+		await ymclStore.logout()
+		for (const role of siteRoles) await remove_user(role.account_id).catch(handleError)
+		await selectRemainingAccount()
+		trackEvent('AccountLogOut')
+	} catch (error) {
+		handleError(error as Error)
+	} finally {
+		signingOut.value = false
+	}
+}
+
+function confirmDomainLogout() {
+	if (!ymclStore.isPersonal && domainSessionName.value) domainLogoutModal.value?.show()
 }
 
 async function copyAccountUuid(account: MinecraftCredential) {
@@ -1382,9 +1672,79 @@ const messages = defineMessages({
 		id: 'minecraft-account.domain-sign-in',
 		defaultMessage: 'Sign in to {domain}',
 	},
-	domainSessionSignedIn: {
-		id: 'minecraft-account.domain-session-signed-in',
-		defaultMessage: '域会话：{name}',
+	siteAccount: {
+		id: 'minecraft-account.site-account',
+		defaultMessage: 'Website account',
+	},
+	siteSignedOut: {
+		id: 'minecraft-account.site-signed-out',
+		defaultMessage: 'Sign in to play with your website roles.',
+	},
+	gameAccounts: {
+		id: 'minecraft-account.game-accounts',
+		defaultMessage: 'Game accounts',
+	},
+	currentAccount: {
+		id: 'minecraft-account.current-account',
+		defaultMessage: 'Playing with this account',
+	},
+	qqBadge: {
+		id: 'minecraft-account.qq-badge',
+		defaultMessage: 'QQ',
+	},
+	siteBadge: {
+		id: 'minecraft-account.site-badge',
+		defaultMessage: 'Website',
+	},
+	signOut: {
+		id: 'minecraft-account.sign-out',
+		defaultMessage: 'Sign out',
+	},
+	signOutConfirmTitle: {
+		id: 'minecraft-account.sign-out.confirm-title',
+		defaultMessage: 'Sign out of the website account?',
+	},
+	signOutConfirmDescription: {
+		id: 'minecraft-account.sign-out.confirm-description',
+		defaultMessage:
+			'This signs {name} out of {domain} and removes its website roles from the launcher. Microsoft accounts stay until you remove them.',
+	},
+	removeConfirmTitle: {
+		id: 'minecraft-account.remove-account.confirm-title',
+		defaultMessage: 'Remove this account?',
+	},
+	removeConfirmDescription: {
+		id: 'minecraft-account.remove-account.confirm-description',
+		defaultMessage: 'You will need to sign in again to use {name}.',
+	},
+	addOfficialAccount: {
+		id: 'minecraft-account.add-official-account',
+		defaultMessage: 'Add a Microsoft account',
+	},
+	linkLoading: {
+		id: 'minecraft-account.official-link.loading',
+		defaultMessage: 'Checking which website role this account belongs to…',
+	},
+	linked: {
+		id: 'minecraft-account.official-link.linked',
+		defaultMessage: 'Linked: {name}',
+	},
+	notLinkedTitle: {
+		id: 'minecraft-account.official-link.not-linked-title',
+		defaultMessage: 'Microsoft account not set up yet',
+	},
+	notLinked: {
+		id: 'minecraft-account.official-link.not-linked',
+		defaultMessage:
+			'This Microsoft account is not set up on {domain} yet. Sign in with QQ on the website first and set it up to join the server.',
+	},
+	linkUnsupported: {
+		id: 'minecraft-account.official-link.unsupported',
+		defaultMessage: 'This site cannot look up Microsoft account links yet.',
+	},
+	openWebsite: {
+		id: 'minecraft-account.official-link.open-website',
+		defaultMessage: 'Open website',
 	},
 	switchProfile: {
 		id: 'minecraft-account.switch-profile',
