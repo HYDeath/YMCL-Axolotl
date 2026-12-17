@@ -493,6 +493,26 @@ export interface YmclJoinPreview {
 	launch_address?: string | null
 }
 
+/** One connect line of a server, in the adapter's failover order. */
+export interface YmclServerLine {
+	id: string
+	name?: string | null
+	address: string
+	/** `up`, `down` or `unknown`, from the adapter's own ping. */
+	health: string
+	reported_ping?: number | null
+}
+
+/** The line chosen for a launch. */
+export interface YmclLineChoice {
+	line: YmclServerLine
+	ping_ms?: number | null
+	automatic: boolean
+	/** `false` when the server has a single line and nothing was probed. */
+	probed: boolean
+	lines: YmclServerLine[]
+}
+
 export interface YmclUpdateResult {
 	applied: boolean
 	staged_files: number
@@ -590,6 +610,14 @@ export interface YmclPackVersionInfo {
 }
 
 export const ymcl = {
+	serverLines: (serverId: string) =>
+		invoke<YmclServerLine[]>('plugin:ymcl|ymcl_server_lines', { serverId }),
+	/** Probes the server's lines; `manualLineId` pins one, otherwise the first that answers wins. */
+	selectServerLine: (serverId: string, manualLineId?: string | null) =>
+		invoke<YmclLineChoice>('plugin:ymcl|ymcl_server_line_select', {
+			serverId,
+			manualLineId: manualLineId || null,
+		}),
 	joinPreview: (serverId: string | null) =>
 		invoke<YmclJoinPreview>('plugin:ymcl|ymcl_join_preview', { serverId }),
 	preLaunchCheck: (instanceId: string) =>

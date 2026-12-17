@@ -38,7 +38,14 @@ import { list, run } from '@/helpers/instance'
 import { get_by_instance_id } from '@/helpers/process'
 import type { GameInstance } from '@/helpers/types'
 import { showInstanceInFolder } from '@/helpers/utils'
-import { ymcl, ymclErrorMessage, type YmclJoinPreview, type YmclUpdateCheck } from '@/helpers/ymcl'
+import {
+	ymcl,
+	ymclErrorMessage,
+	type YmclJoinPreview,
+	type YmclLineChoice,
+	type YmclServerLine,
+	type YmclUpdateCheck,
+} from '@/helpers/ymcl'
 import { injectDownloadManager } from '@/providers/download-manager'
 import { useYmclStore } from '@/store/ymcl'
 
@@ -47,6 +54,7 @@ import { domainHomeErrorKind } from './domain-home-error'
 import { canJoinInstance, inspectDomainHomeServer } from './domain-home-inspection'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
+import { AUTO_LINE, joinAddress, readLinePreference, writeLinePreference } from './server-lines'
 
 const props = defineProps<{ featuredServerId: string; preview?: boolean }>()
 const store = useYmclStore()
@@ -87,6 +95,12 @@ const launched = ref(false)
 const requestError = ref('')
 const fileError = ref('')
 const detailsModal = ref<InstanceType<typeof NewModal>>()
+const serverLines = ref<YmclServerLine[]>([])
+const linePreference = ref(AUTO_LINE)
+const lineChoice = ref<YmclLineChoice | null>(null)
+const lineProbing = ref(false)
+const lineUnreachable = ref(false)
+let lineRevision = 0
 const errorDetails = ref({ server: '', message: '' })
 const operationScope = computed(() => ({
 	domainId: store.activeDomainId,
@@ -108,6 +122,19 @@ let disposed = false
 
 const messages = defineMessages({
 	title: { id: 'app.ymcl.landing.quick-play', defaultMessage: 'Quick play' },
+	lineCurrent: { id: 'app.ymcl.landing.line.current', defaultMessage: 'Line: {name}' },
+	lineCurrentPing: {
+		id: 'app.ymcl.landing.line.current-ping',
+		defaultMessage: 'Line: {name} · {ping} ms',
+	},
+	lineProbing: { id: 'app.ymcl.landing.line.probing', defaultMessage: 'Line: checking…' },
+	lineUnreachable: {
+		id: 'app.ymcl.landing.line.unreachable',
+		defaultMessage: 'Line: unreachable right now',
+	},
+	lineAuto: { id: 'app.ymcl.landing.line.auto', defaultMessage: 'Automatic' },
+	lineSelect: { id: 'app.ymcl.landing.line.select', defaultMessage: 'Choose a connection line' },
+	lineDown: { id: 'app.ymcl.landing.line.down', defaultMessage: '{name} (down)' },
 	checking: { id: 'app.ymcl.landing.transfer.checking', defaultMessage: 'Checking for updates' },
 	downloading: {
 		id: 'app.ymcl.landing.transfer.downloading',
@@ -535,7 +562,16 @@ async function execute() {
 			next.pack_id !== initialPack || next.required_version !== initialVersion ||
 			instanceId.value !== targetInstance
 		) throw new Error(formatMessage(messages.bindingChanged))
-		const address = next.launch_address?.trim() || next.mc_address?.trim() || server.value.primaryAddress?.trim()
+		let chosenLine: string | undefined
+		if (!next.launch_address?.trim() && serverLines.value.length > 1) {
+			chosenLine = (await probeLines(selectedId)).line.address
+			requireContext()
+		}
+		const address = joinAddress(
+			next.launch_address,
+			chosenLine,
+			next.mc_address?.trim() || server.value.primaryAddress,
+		)
 		if (!address) throw new Error(formatMessage(messages.addressMissing))
 		await run(targetInstance, address)
 		if (sameContext()) launched.value = true
@@ -547,6 +583,73 @@ async function execute() {
 			launching.value = false
 		}
 	}
+}
+
+const lineLabel = computed(() => {
+	if (lineProbing.value) return formatMessage(messages.lineProbing)
+	const choice = lineChoice.value
+	if (choice) {
+		const name = choice.line.name || choice.line.address
+		return choice.ping_ms != null
+			? formatMessage(messages.lineCurrentPing, { name, ping: choice.ping_ms })
+			: formatMessage(messages.lineCurrent, { name })
+	}
+	if (lineUnreachable.value) return formatMessage(messages.lineUnreachable)
+	const pinned = serverLines.value.find((line) => line.id === linePreference.value)
+	return formatMessage(messages.lineCurrent, {
+		name: pinned ? pinned.name || pinned.address : formatMessage(messages.lineAuto),
+	})
+})
+
+/** Loads the server's lines and the player's pinned line, then probes in the background. */
+async function loadLines() {
+	const revision = ++lineRevision
+	serverLines.value = []
+	lineChoice.value = null
+	lineProbing.value = false
+	lineUnreachable.value = false
+	linePreference.value = AUTO_LINE
+	const serverId = server.value?.serverId
+	const domainId = store.activeDomainId
+	if (!serverId || !domainId || props.preview) return
+	try {
+		const lines = await ymcl.serverLines(serverId)
+		if (revision !== lineRevision || disposed) return
+		serverLines.value = lines
+		linePreference.value = readLinePreference(localStorage, domainId, serverId, lines)
+		if (lines.length > 1) void probeLines(serverId).catch(() => {})
+	} catch (cause) {
+		console.debug('[server lines] keeping the plain address', cause)
+	}
+}
+
+/** Probes the lines of `serverId` and returns the one to join through. */
+async function probeLines(serverId: string): Promise<YmclLineChoice> {
+	const revision = lineRevision
+	lineProbing.value = true
+	lineUnreachable.value = false
+	try {
+		const choice = await ymcl.selectServerLine(serverId, linePreference.value)
+		if (revision === lineRevision && !disposed) lineChoice.value = choice
+		return choice
+	} catch (cause) {
+		if (revision === lineRevision && !disposed) {
+			lineChoice.value = null
+			lineUnreachable.value = true
+		}
+		throw cause
+	} finally {
+		if (revision === lineRevision && !disposed) lineProbing.value = false
+	}
+}
+
+function chooseLine(lineId: string) {
+	const serverId = server.value?.serverId
+	if (!serverId) return
+	linePreference.value = lineId
+	writeLinePreference(localStorage, store.activeDomainId, serverId, lineId)
+	lineChoice.value = null
+	void probeLines(serverId).catch(() => {})
 }
 
 async function openLocalFiles() {
@@ -582,6 +685,7 @@ watch(
 		launching.value = false
 		checking.value = false
 		void inspect()
+		void loadLines()
 	},
 	{ immediate: true, flush: 'sync' },
 )
@@ -881,6 +985,28 @@ onUnmounted(() => {
 					<p v-else-if="action === 'download' && !error" class="mb-0 mt-1.5 text-xs text-white/60">
 						{{ formatMessage(messages.defaultFeatures) }}
 					</p>
+					<div
+						v-if="serverLines.length > 1"
+						class="mt-1.5 flex min-w-0 items-center gap-2 text-xs text-white/60"
+					>
+						<span class="truncate" :class="{ 'text-orange': lineUnreachable }">{{ lineLabel }}</span>
+						<select
+							:value="linePreference"
+							:aria-label="formatMessage(messages.lineSelect)"
+							class="max-w-40 shrink-0 cursor-pointer rounded-md border border-white/15 bg-black/30 px-1.5 py-0.5 text-xs text-white disabled:cursor-not-allowed disabled:opacity-50"
+							:disabled="working || launching || props.preview"
+							@change="chooseLine(($event.target as HTMLSelectElement).value)"
+						>
+							<option :value="AUTO_LINE">{{ formatMessage(messages.lineAuto) }}</option>
+							<option v-for="line in serverLines" :key="line.id" :value="line.id">
+								{{
+									line.health === 'down'
+										? formatMessage(messages.lineDown, { name: line.name || line.address })
+										: line.name || line.address
+								}}
+							</option>
+						</select>
+					</div>
 				</div>
 				<ButtonStyled
 					v-if="

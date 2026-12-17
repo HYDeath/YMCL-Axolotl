@@ -12,6 +12,7 @@ pub mod download_sources;
 pub mod events;
 pub mod game_sessions;
 pub mod home_media;
+pub mod lines;
 pub mod interop;
 pub mod manifest;
 pub mod mip;

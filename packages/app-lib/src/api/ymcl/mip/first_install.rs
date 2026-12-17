@@ -999,7 +999,7 @@ mod tests {
             address: Some(address.to_string()),
             primary: Some(primary),
             edition: edition.map(str::to_string),
-            name: None,
+            ..Default::default()
         }
     }
 

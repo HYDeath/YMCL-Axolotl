@@ -18357,5 +18357,26 @@
 	},
 	"app.ymcl.publish.progress.bytes": {
 		"message": "已上传 {uploaded} / {total}"
+	},
+	"app.ymcl.landing.line.auto": {
+		"message": "自动"
+	},
+	"app.ymcl.landing.line.current": {
+		"message": "线路：{name}"
+	},
+	"app.ymcl.landing.line.current-ping": {
+		"message": "线路：{name} · {ping}ms"
+	},
+	"app.ymcl.landing.line.down": {
+		"message": "{name}（异常）"
+	},
+	"app.ymcl.landing.line.probing": {
+		"message": "线路：检测中…"
+	},
+	"app.ymcl.landing.line.select": {
+		"message": "选择线路"
+	},
+	"app.ymcl.landing.line.unreachable": {
+		"message": "线路：暂时无法连接"
 	}
 }

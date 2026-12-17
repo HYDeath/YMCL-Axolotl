@@ -28,6 +28,9 @@ import {
 	type YmclJoinFeature as JoinFeature,
 	type YmclJoinPreview as JoinPreview,
 } from '@/helpers/ymcl'
+import { useYmclStore } from '@/store/ymcl'
+
+import { joinAddress, readLinePreference } from './home/server-lines'
 
 /**
  * Join-flow modal (YAP §7 进服分流): a domain server requires either its
@@ -193,6 +196,25 @@ const loading = ref(false)
 const working = ref(false)
 const servers = ref<ServerOption[]>([])
 const serverId = ref('')
+const ymclStore = useYmclStore()
+
+/**
+ * The address to join: direct-connect when offered, else the line picked by
+ * probing the server's lines (the player's pinned line, or the first that
+ * answers), else the plain address for servers with a single line.
+ */
+async function launchAddress(): Promise<string | undefined> {
+	const plain = preview.value?.mc_address
+	const id = preview.value?.server_id || serverId.value
+	if (preview.value?.launch_address?.trim() || !id) {
+		return joinAddress(preview.value?.launch_address, null, plain)
+	}
+	const lines = await ymcl.serverLines(id).catch(() => [])
+	if (lines.length <= 1) return joinAddress(null, null, plain)
+	const pinned = readLinePreference(localStorage, ymclStore.activeDomainId, id, lines)
+	const choice = await ymcl.selectServerLine(id, pinned)
+	return joinAddress(null, choice.line.address, plain)
+}
 const preview = ref<JoinPreview | null>(null)
 const mode = ref<'pack' | 'pack-new' | 'existing' | 'vanilla' | 'enhanced'>('existing')
 const instances = ref<GameInstance[]>([])
@@ -414,7 +436,7 @@ async function join() {
 				})
 			})
 		}
-		await run(instanceId, preview.value?.launch_address ?? preview.value?.mc_address ?? null)
+		await run(instanceId, (await launchAddress()) ?? null)
 		addNotification({
 			title: formatMessage(messages.joined),
 			text: `${preview.value?.server_name || serverId.value}`,

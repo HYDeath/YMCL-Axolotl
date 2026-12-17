@@ -18340,5 +18340,26 @@
 	},
 	"app.ymcl.publish.progress.bytes": {
 		"message": "{uploaded} / {total} uploaded"
+	},
+	"app.ymcl.landing.line.auto": {
+		"message": "Automatic"
+	},
+	"app.ymcl.landing.line.current": {
+		"message": "Line: {name}"
+	},
+	"app.ymcl.landing.line.current-ping": {
+		"message": "Line: {name} · {ping} ms"
+	},
+	"app.ymcl.landing.line.down": {
+		"message": "{name} (down)"
+	},
+	"app.ymcl.landing.line.probing": {
+		"message": "Line: checking…"
+	},
+	"app.ymcl.landing.line.select": {
+		"message": "Choose a connection line"
+	},
+	"app.ymcl.landing.line.unreachable": {
+		"message": "Line: unreachable right now"
 	}
 }

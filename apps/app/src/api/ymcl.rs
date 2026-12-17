@@ -81,6 +81,8 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_publish_list_versions,
             ymcl_publish_withdraw,
             ymcl_mip_servers,
+            ymcl_server_lines,
+            ymcl_server_line_select,
             ymcl_p2p_status,
             ymcl_p2p_prepare,
             ymcl_p2p_session_get,
@@ -979,6 +981,32 @@ pub async fn ymcl_pack_set_features(
 pub async fn ymcl_mip_servers()
 -> Result<Vec<theseus::ymcl::mip::update::MipServerBinding>> {
     Ok(theseus::ymcl::mip::publish::list_servers().await?)
+}
+
+// A server's connect lines in failover order, without probing
+// invoke('plugin:ymcl|ymcl_server_lines', { serverId })
+#[tauri::command]
+pub async fn ymcl_server_lines(
+    server_id: String,
+) -> Result<Vec<theseus::ymcl::lines::ServerLine>> {
+    Ok(theseus::ymcl::lines::lines_for_server(&server_id).await?)
+}
+
+// Probe a server's lines and pick the one to join through; `manualLineId`
+// pins one line, otherwise the first that answers in priority order wins
+// invoke('plugin:ymcl|ymcl_server_line_select', { serverId, manualLineId })
+#[tauri::command]
+pub async fn ymcl_server_line_select(
+    server_id: String,
+    manual_line_id: Option<String>,
+) -> Result<theseus::ymcl::lines::LineChoice> {
+    Ok(
+        theseus::ymcl::lines::select_line(
+            &server_id,
+            manual_line_id.as_deref(),
+        )
+        .await?,
+    )
 }
 
 // Player-invisible status of the direct-connect entry (YAP §6.12): capability

@@ -81,9 +81,12 @@ pub struct MipServerBinding {
     pub p2p_instance_id: Option<String>,
 }
 
-/// One connect line on a domain server (primary + backup addresses).
-#[derive(Deserialize, Serialize, Clone, Debug)]
+/// One connect line on a domain server. The adapter lists them in failover
+/// order; `health`, `checkedAt` and `ping` come from its own status ping.
+#[derive(Deserialize, Serialize, Clone, Debug, Default)]
 pub struct MipServerEndpoint {
+    #[serde(default)]
+    pub id: Option<String>,
     #[serde(default)]
     pub address: Option<String>,
     #[serde(default)]
@@ -92,6 +95,17 @@ pub struct MipServerEndpoint {
     pub edition: Option<String>,
     #[serde(default)]
     pub name: Option<String>,
+    #[serde(default)]
+    pub public: Option<bool>,
+    #[serde(default)]
+    pub priority: Option<i64>,
+    /// `up`, `down` or `unknown`.
+    #[serde(default)]
+    pub health: Option<String>,
+    #[serde(rename = "checkedAt", default)]
+    pub checked_at: Option<i64>,
+    #[serde(default)]
+    pub ping: Option<i64>,
 }
 
 /// Season currently running on the server (MIP appendix B.2).

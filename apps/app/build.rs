@@ -924,6 +924,8 @@ fn main() {
                         "ymcl_publish_list_versions",
                         "ymcl_publish_withdraw",
                         "ymcl_mip_servers",
+                        "ymcl_server_lines",
+                        "ymcl_server_line_select",
                     ])
                     .default_permission(
                         DefaultPermissionRule::AllowAllCommands,
