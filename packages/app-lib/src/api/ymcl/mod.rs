@@ -11,6 +11,7 @@ pub mod download_sources;
 #[cfg(feature = "tauri")]
 pub mod events;
 pub mod game_sessions;
+pub mod home_background;
 pub mod home_media;
 pub mod lines;
 pub mod interop;

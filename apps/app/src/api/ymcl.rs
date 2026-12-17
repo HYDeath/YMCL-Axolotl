@@ -34,6 +34,9 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_manifest_refresh,
             ymcl_home_video_cache,
             ymcl_home_video_bytes,
+            ymcl_home_background_import,
+            ymcl_home_background_resolve,
+            ymcl_home_background_clear,
             ymcl_simple_mode_unlocked,
             ymcl_simple_mode_unlock,
             ymcl_data_fetch,
@@ -114,6 +117,29 @@ pub async fn ymcl_home_video_bytes(
         .await?
         .unwrap_or_default();
     Ok(tauri::ipc::Response::new(bytes))
+}
+
+/// Copies a picked image or video into the launcher as the home background.
+#[tauri::command]
+pub async fn ymcl_home_background_import(
+    path: String,
+    kind: theseus::ymcl::home_background::BackgroundKind,
+) -> Result<theseus::ymcl::home_background::CustomBackground> {
+    Ok(theseus::ymcl::home_background::import(&path, kind).await?)
+}
+
+/// Where an imported background lives now; `None` once it is gone.
+#[tauri::command]
+pub async fn ymcl_home_background_resolve(
+    name: String,
+) -> Result<Option<String>> {
+    Ok(theseus::ymcl::home_background::resolve(&name).await?)
+}
+
+/// Deletes every imported home background.
+#[tauri::command]
+pub async fn ymcl_home_background_clear() -> Result<()> {
+    Ok(theseus::ymcl::home_background::clear().await?)
 }
 
 // Add a domain by probing its adapter capabilities

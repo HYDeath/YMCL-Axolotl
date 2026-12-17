@@ -609,6 +609,15 @@ export interface YmclPackVersionInfo {
 	notes?: string | null
 }
 
+export type YmclHomeBackgroundKind = 'image' | 'video'
+
+export interface YmclCustomBackground {
+	kind: YmclHomeBackgroundKind
+	name: string
+	path: string
+	size: number
+}
+
 export const ymcl = {
 	serverLines: (serverId: string) =>
 		invoke<YmclServerLine[]>('plugin:ymcl|ymcl_server_lines', { serverId }),
@@ -670,6 +679,13 @@ export const ymcl = {
 	/** The cached video file whole; empty when too large to play from memory. */
 	homeVideoBytes: (path: string) =>
 		invoke<ArrayBuffer>('plugin:ymcl|ymcl_home_video_bytes', { path }),
+	/** Copies a picked file into the launcher; rejects wrong formats and oversized files. */
+	importHomeBackground: (path: string, kind: YmclHomeBackgroundKind) =>
+		invoke<YmclCustomBackground>('plugin:ymcl|ymcl_home_background_import', { path, kind }),
+	/** Current path of an imported background, or null once it is gone. */
+	resolveHomeBackground: (name: string) =>
+		invoke<string | null>('plugin:ymcl|ymcl_home_background_resolve', { name }),
+	clearHomeBackgrounds: () => invoke<void>('plugin:ymcl|ymcl_home_background_clear'),
 	simpleModeUnlocked: () => invoke<string[]>('plugin:ymcl|ymcl_simple_mode_unlocked'),
 	unlockSimpleMode: (domainId: string) =>
 		invoke<string[]>('plugin:ymcl|ymcl_simple_mode_unlock', { domainId }),

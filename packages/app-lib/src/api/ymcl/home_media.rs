@@ -367,34 +367,46 @@ async fn ensure_video(
 /// Largest cached background video handed to the webview in one piece.
 pub const MAX_INLINE_VIDEO_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Reads a cached background video whole so the webview can play it from a
-/// blob URL instead of ranged asset-protocol reads, which WebKit decoded as a
-/// garbled band over a green lower half. Only files inside the home-video
-/// cache are served; `None` when the file is over the inline limit.
+/// Reads a background video whole so the webview can play it from a blob URL
+/// instead of ranged asset-protocol reads, which WebKit decoded as a garbled
+/// band over a green lower half. Only files inside the home-video cache or the
+/// player's imported backgrounds are served; `None` when the file is over the
+/// folder's inline limit.
 pub async fn read_cached_video(path: &str) -> crate::Result<Option<Vec<u8>>> {
     let state = crate::State::get().await?;
-    let root = state.directories.caches_dir().join("ymcl-home-videos");
-    read_inline_video(&root, std::path::Path::new(path), MAX_INLINE_VIDEO_BYTES)
-        .await
+    let cache = state.directories.caches_dir().join("ymcl-home-videos");
+    let imported = super::home_background::background_dir().await?;
+    read_inline_video(
+        &[
+            (cache.as_path(), MAX_INLINE_VIDEO_BYTES),
+            (imported.as_path(), super::home_background::MAX_VIDEO_BYTES),
+        ],
+        std::path::Path::new(path),
+    )
+    .await
 }
 
 async fn read_inline_video(
-    root: &std::path::Path,
+    roots: &[(&std::path::Path, u64)],
     path: &std::path::Path,
-    limit: u64,
 ) -> crate::Result<Option<Vec<u8>>> {
-    let root = tokio::fs::canonicalize(root).await?;
     let file = tokio::fs::canonicalize(path).await?;
-    if !file.starts_with(&root) {
-        return Err(crate::ErrorKind::InputError(
-            "Not a cached background video".to_string(),
-        )
-        .into());
+    for (root, limit) in roots {
+        let Ok(root) = tokio::fs::canonicalize(root).await else {
+            continue;
+        };
+        if !file.starts_with(&root) {
+            continue;
+        }
+        if tokio::fs::metadata(&file).await?.len() > *limit {
+            return Ok(None);
+        }
+        return Ok(Some(tokio::fs::read(&file).await?));
     }
-    if tokio::fs::metadata(&file).await?.len() > limit {
-        return Ok(None);
-    }
-    Ok(Some(tokio::fs::read(&file).await?))
+    Err(crate::ErrorKind::InputError(
+        "Not a cached background video".to_string(),
+    )
+    .into())
 }
 
 /// Returns a local path, revalidating daily and retaining the last complete copy offline.
@@ -456,21 +468,40 @@ mod tests {
         let outside = base.join("secret.txt");
         tokio::fs::write(&outside, b"no").await.unwrap();
 
-        let bytes = read_inline_video(&root, &inside, 1 << 20).await.unwrap();
+        let imported = base.join("ymcl-home-background");
+        tokio::fs::create_dir_all(&imported).await.unwrap();
+        let custom = imported.join("video-0123456789abcdef.mp4");
+        tokio::fs::write(&custom, vec![3u8; 2048]).await.unwrap();
+        let roots =
+            |limit| [(root.as_path(), limit), (imported.as_path(), 1 << 20)];
+
+        let bytes = read_inline_video(&roots(1 << 20), &inside).await.unwrap();
         assert_eq!(bytes.map(|b| b.len()), Some(4096));
         assert_eq!(
-            read_inline_video(&root, &inside, 1024).await.unwrap(),
+            read_inline_video(&roots(1024), &inside).await.unwrap(),
             None
         );
-        assert!(read_inline_video(&root, &outside, 1 << 20).await.is_err());
+        assert_eq!(
+            read_inline_video(&roots(1024), &custom)
+                .await
+                .unwrap()
+                .map(|b| b.len()),
+            Some(2048)
+        );
+        assert!(read_inline_video(&roots(1 << 20), &outside).await.is_err());
         assert!(
             read_inline_video(
-                &root,
-                &root.join("ab/../../secret.txt"),
-                1 << 20
+                &roots(1 << 20),
+                &root.join("ab/../../secret.txt")
             )
             .await
             .is_err()
+        );
+        let missing = base.join("missing");
+        assert!(
+            read_inline_video(&[(missing.as_path(), 1 << 20)], &outside)
+                .await
+                .is_err()
         );
         let _ = tokio::fs::remove_dir_all(&base).await;
     }
