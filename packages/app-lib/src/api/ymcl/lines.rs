@@ -385,6 +385,35 @@ mod tests {
     }
 
     #[test]
+    fn adapter_payload_with_string_numbers_parses() {
+        let server: MipServerBinding = serde_json::from_value(serde_json::json!({
+            "serverId": "s",
+            "mcAddress": "a.test",
+            "endpoints": [
+                { "id": "ct", "name": "电信", "address": "a.test", "edition": "java",
+                  "primary": true, "public": true, "priority": 0, "health": "up",
+                  "checkedAt": "1797503123456", "ping": "38" },
+                { "id": "bk", "name": "备用", "address": "b.test:25566", "edition": "java",
+                  "primary": false, "public": false, "priority": "1", "health": "down",
+                  "checkedAt": null, "ping": null },
+                { "id": "odd", "address": "c.test", "priority": 2,
+                  "checkedAt": "", "ping": "n/a" }
+            ]
+        }))
+        .unwrap();
+        let endpoints = server.endpoints.as_deref().unwrap();
+        assert_eq!(endpoints[0].checked_at, Some(1_797_503_123_456));
+        assert_eq!(endpoints[0].ping, Some(38));
+        assert_eq!(endpoints[1].priority, Some(1));
+        assert_eq!(endpoints[2].checked_at, None);
+        assert_eq!(endpoints[2].ping, None);
+        let lines = server_lines(&server);
+        assert_eq!(ids(&lines), vec!["ct", "bk", "odd"]);
+        assert_eq!(lines[0].reported_ping, Some(38));
+        assert_eq!(lines[1].health, "down");
+    }
+
+    #[test]
     fn down_lines_go_last_and_remembered_line_goes_first() {
         let lines = [line("a", "down"), line("b", "up"), line("c", "unknown")];
         let (order, automatic) = probe_order(&lines, None, None);

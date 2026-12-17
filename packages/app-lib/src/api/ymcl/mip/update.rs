@@ -97,15 +97,38 @@ pub struct MipServerEndpoint {
     pub name: Option<String>,
     #[serde(default)]
     pub public: Option<bool>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_i64")]
     pub priority: Option<i64>,
     /// `up`, `down` or `unknown`.
     #[serde(default)]
     pub health: Option<String>,
-    #[serde(rename = "checkedAt", default)]
+    #[serde(rename = "checkedAt", default, deserialize_with = "lenient_i64")]
     pub checked_at: Option<i64>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "lenient_i64")]
     pub ping: Option<i64>,
+}
+
+/// Reads an integer sent as a JSON number or numeric string; anything else
+/// (null, empty, malformed) becomes `None` instead of failing the list.
+fn lenient_i64<'de, D>(deserializer: D) -> Result<Option<i64>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Ok(match serde_json::Value::deserialize(deserializer)? {
+        serde_json::Value::Number(number) => number
+            .as_i64()
+            .or_else(|| number.as_f64().map(|value| value.round() as i64)),
+        serde_json::Value::String(text) => {
+            let text = text.trim();
+            text.parse::<i64>().ok().or_else(|| {
+                text.parse::<f64>()
+                    .ok()
+                    .filter(|value| value.is_finite())
+                    .map(|value| value.round() as i64)
+            })
+        }
+        _ => None,
+    })
 }
 
 /// Season currently running on the server (MIP appendix B.2).
