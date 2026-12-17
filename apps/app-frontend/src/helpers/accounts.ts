@@ -6,7 +6,11 @@ export type MinecraftAccountSortable = {
 	}
 }
 
-/** A domain sees only its own service's profiles; personal mode excludes joined domains. */
+/**
+ * A domain sees its own service's profiles plus Microsoft (official) accounts,
+ * which play on any server; personal mode excludes joined domains' profiles.
+ * Offline and other services' profiles never show inside a domain.
+ */
 export function accountsForDomain<
 	T extends {
 		account_type?: string
@@ -22,7 +26,10 @@ export function accountsForDomain<
 			account.account_type === 'yggdrasil'
 				? account.yggdrasil?.api_root.replace(/\/+$/, '')
 				: undefined
-		if (domainId !== null) return !!apiRoot && !!domainRoots[domainId]?.includes(apiRoot)
+		if (domainId !== null) {
+			if (account.account_type === 'microsoft') return true
+			return !!apiRoot && !!domainRoots[domainId]?.includes(apiRoot)
+		}
 		return !apiRoot || !Object.values(domainRoots).some((roots) => roots.includes(apiRoot))
 	})
 }

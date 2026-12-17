@@ -35,13 +35,16 @@ const accounts = [
 test('switching domains scopes Minecraft profiles to that domain service', () => {
 	assert.deepEqual(
 		accountsForDomain(accounts, roots, 'first').map((account) => account.id),
-		['first-a', 'first-b'],
+		['microsoft', 'first-a', 'first-b'],
 	)
 	assert.deepEqual(
 		accountsForDomain(accounts, roots, 'second').map((account) => account.id),
-		['second'],
+		['microsoft', 'second'],
 	)
-	assert.deepEqual(accountsForDomain(accounts, roots, 'unknown'), [])
+	assert.deepEqual(
+		accountsForDomain(accounts, roots, 'unknown').map((account) => account.id),
+		['microsoft'],
+	)
 	assert.equal(accounts.length, 6)
 })
 
@@ -50,4 +53,11 @@ test('personal accounts exclude joined domain profiles and keep other account ty
 		accountsForDomain(accounts, roots, null).map((account) => account.id),
 		['microsoft', 'offline', 'personal-ygg'],
 	)
+})
+
+test('domains never show offline or other services profiles', () => {
+	const ids = accountsForDomain(accounts, roots, 'first').map((account) => account.id)
+	assert.ok(!ids.includes('offline'))
+	assert.ok(!ids.includes('personal-ygg'))
+	assert.ok(!ids.includes('second'))
 })
