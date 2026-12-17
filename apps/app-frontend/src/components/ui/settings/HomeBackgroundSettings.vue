@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { GaugeIcon,GlobeIcon, ImageIcon, PlayIcon, UndoIcon, UploadIcon } from '@modrinth/assets'
+import { GaugeIcon, GlobeIcon, ImageIcon, PlayIcon, UndoIcon, UploadIcon } from '@modrinth/assets'
 import {
 	defineMessages,
 	injectNotificationManager,
@@ -17,6 +17,7 @@ import {
 	HOME_BACKGROUND_MAX_BLUR,
 	HOME_BACKGROUND_MAX_DIM,
 	HOME_BACKGROUND_VIDEO_EXTENSIONS,
+	homeBackgroundErrorReason,
 	type HomeBackgroundMode,
 } from '@/components/ymcl/home/home-background'
 import { useHomeBackgroundPreference } from '@/components/ymcl/home/use-home-background'
@@ -142,6 +143,11 @@ function reportProblem(message: string, error?: unknown) {
 	addNotification({ type: 'error', title: formatMessage(messages.title), text: message })
 }
 
+function reportImportFailure(error: unknown) {
+	const reason = homeBackgroundErrorReason(ymclErrorMessage(error))
+	reportProblem(formatMessage(messages.importFailed, { message: reason }), error)
+}
+
 async function chooseFile(kind: 'image' | 'video') {
 	const extensions =
 		kind === 'image' ? HOME_BACKGROUND_IMAGE_EXTENSIONS : HOME_BACKGROUND_VIDEO_EXTENSIONS
@@ -159,7 +165,7 @@ async function chooseFile(kind: 'image' | 'video') {
 		path =
 			typeof picked === 'string' ? picked : ((picked as { path?: string } | null)?.path ?? null)
 	} catch (error) {
-		reportProblem(formatMessage(messages.importFailed, { message: ymclErrorMessage(error) }), error)
+		reportImportFailure(error)
 		return
 	}
 	if (!path) return
@@ -181,7 +187,7 @@ async function chooseFile(kind: 'image' | 'video') {
 		}
 		addNotification({ type: 'success', title: formatMessage(messages.imported) })
 	} catch (error) {
-		reportProblem(formatMessage(messages.importFailed, { message: ymclErrorMessage(error) }), error)
+		reportImportFailure(error)
 	} finally {
 		importing.value = null
 	}

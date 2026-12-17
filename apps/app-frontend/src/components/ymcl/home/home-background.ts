@@ -129,3 +129,11 @@ export function acceptsHomeBackgroundFile(kind: 'image' | 'video', path: string)
 		kind === 'image' ? HOME_BACKGROUND_IMAGE_EXTENSIONS : HOME_BACKGROUND_VIDEO_EXTENSIONS
 	return path.includes('.') && allowed.includes(extension)
 }
+
+const LAUNCHER_ERROR_LABEL = /^(?:Invalid input|Error):\s*/
+
+/** Drops the launcher's English error label so only the import's own reason is shown. */
+export function homeBackgroundErrorReason(message: string): string {
+	const reason = message.replace(LAUNCHER_ERROR_LABEL, '').trim()
+	return reason || message
+}

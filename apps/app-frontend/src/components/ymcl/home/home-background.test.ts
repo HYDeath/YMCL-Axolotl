@@ -8,6 +8,7 @@ import {
 	allowsServerVideo,
 	customHomeMedia,
 	DEFAULT_HOME_BACKGROUND,
+	homeBackgroundErrorReason,
 	homeBackgroundMime,
 	homeBackgroundOverlay,
 	normalizeHomeBackground,
@@ -111,4 +112,25 @@ test('a missing file clears the custom background and reports the error', async 
 	assert.equal(loaded.value, null)
 	assert.equal(errors.length, 1)
 	scope.stop()
+})
+
+test('import errors show only the reason, without the launcher label', () => {
+	assert.equal(
+		homeBackgroundErrorReason('Invalid input: 文件内容与扩展名不符，可能已损坏或不是所选格式'),
+		'文件内容与扩展名不符，可能已损坏或不是所选格式',
+	)
+	assert.equal(
+		homeBackgroundErrorReason('Invalid input: 背景视频不能超过 200 MB'),
+		'背景视频不能超过 200 MB',
+	)
+	assert.equal(
+		homeBackgroundErrorReason('Invalid input: 背景图片仅支持 PNG、JPG 或 WebP 格式'),
+		'背景图片仅支持 PNG、JPG 或 WebP 格式',
+	)
+	assert.equal(homeBackgroundErrorReason('Error: 无法读取所选文件'), '无法读取所选文件')
+	assert.equal(
+		homeBackgroundErrorReason('I/O error: Permission denied'),
+		'I/O error: Permission denied',
+	)
+	assert.equal(homeBackgroundErrorReason('Invalid input: '), 'Invalid input: ')
 })
