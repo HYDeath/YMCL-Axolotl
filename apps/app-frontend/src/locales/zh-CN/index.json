@@ -11749,6 +11749,18 @@
 	"minecraft-account.official-link.linked": {
 		"message": "已关联：{name}"
 	},
+	"minecraft-account.official-link.linked-unnamed": {
+		"message": "已关联"
+	},
+	"minecraft-account.official-link.locked": {
+		"message": "该账号已被锁定，请重新进群后在官网 QQ 登录恢复。"
+	},
+	"minecraft-account.official-link.locked-title": {
+		"message": "网站角色已被锁定"
+	},
+	"minecraft-account.official-link.no-profile": {
+		"message": "该微软账号没有购买 Minecraft Java 版。"
+	},
 	"minecraft-account.official-link.not-linked-title": {
 		"message": "正版账号尚未开通"
 	},

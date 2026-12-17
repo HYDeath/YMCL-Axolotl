@@ -613,8 +613,9 @@ export type YmclHomeBackgroundKind = 'image' | 'video'
 
 /** Which site role owns a Microsoft account; `unsupported` when the domain cannot say. */
 export type YmclOfficialLink =
-	| { status: 'linked'; role_name: string }
-	| { status: 'not_linked' }
+	| { status: 'linked'; role_name: string | null; locked: boolean }
+	| { status: 'not_linked'; official_name: string | null }
+	| { status: 'no_profile' }
 	| { status: 'unsupported' }
 
 export interface YmclCustomBackground {

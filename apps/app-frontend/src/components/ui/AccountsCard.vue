@@ -113,8 +113,18 @@
 						<SpinnerIcon class="size-3 animate-spin" />
 						{{ formatMessage(messages.linkLoading) }}
 					</span>
-					<span v-else-if="officialLinkFor(account)?.status === 'linked'" class="text-green">
-						{{ formatMessage(messages.linked, { name: linkedRoleName(account) }) }}
+					<span v-else-if="linkedRole(account)?.locked" class="text-red">
+						{{ formatMessage(messages.linkedLocked) }}
+					</span>
+					<span v-else-if="linkedRole(account)" class="text-green">
+						{{
+							linkedRole(account)?.role_name
+								? formatMessage(messages.linked, { name: linkedRole(account)?.role_name ?? '' })
+								: formatMessage(messages.linkedUnnamed)
+						}}
+					</span>
+					<span v-else-if="officialLinkFor(account)?.status === 'no_profile'" class="text-orange">
+						{{ formatMessage(messages.noProfile) }}
 					</span>
 					<template v-else-if="officialLinkFor(account)?.status === 'not_linked'">
 						<span class="text-orange">
@@ -998,9 +1008,9 @@ function officialLinkFor(account: MinecraftCredential) {
 	return link
 }
 
-function linkedRoleName(account: MinecraftCredential) {
+function linkedRole(account: MinecraftCredential) {
 	const link = officialLinkFor(account)
-	return link?.status === 'linked' ? link.role_name : ''
+	return link?.status === 'linked' ? link : null
 }
 
 function linkError(account: MinecraftCredential) {
@@ -1233,7 +1243,13 @@ async function onMicrosoftLogin(account: MinecraftCredential) {
 		await setAccount(account)
 		trackEvent('AccountLogIn')
 		const link = await loadOfficialLink(account, true)
-		if (link?.status === 'not_linked') {
+		if (link?.status === 'linked' && link.locked) {
+			addNotification({
+				type: 'warning',
+				title: formatMessage(messages.lockedTitle),
+				text: formatMessage(messages.linkedLocked),
+			})
+		} else if (link?.status === 'not_linked') {
 			addNotification({
 				type: 'warning',
 				title: formatMessage(messages.notLinkedTitle),
@@ -1728,6 +1744,23 @@ const messages = defineMessages({
 	linked: {
 		id: 'minecraft-account.official-link.linked',
 		defaultMessage: 'Linked: {name}',
+	},
+	linkedUnnamed: {
+		id: 'minecraft-account.official-link.linked-unnamed',
+		defaultMessage: 'Linked',
+	},
+	linkedLocked: {
+		id: 'minecraft-account.official-link.locked',
+		defaultMessage:
+			'This account is locked. Rejoin the group, then sign in with QQ on the website to restore it.',
+	},
+	lockedTitle: {
+		id: 'minecraft-account.official-link.locked-title',
+		defaultMessage: 'Website role locked',
+	},
+	noProfile: {
+		id: 'minecraft-account.official-link.no-profile',
+		defaultMessage: 'This Microsoft account does not own Minecraft: Java Edition.',
 	},
 	notLinkedTitle: {
 		id: 'minecraft-account.official-link.not-linked-title',

@@ -11732,6 +11732,18 @@
 	"minecraft-account.official-link.linked": {
 		"message": "Linked: {name}"
 	},
+	"minecraft-account.official-link.linked-unnamed": {
+		"message": "Linked"
+	},
+	"minecraft-account.official-link.locked": {
+		"message": "This account is locked. Rejoin the group, then sign in with QQ on the website to restore it."
+	},
+	"minecraft-account.official-link.locked-title": {
+		"message": "Website role locked"
+	},
+	"minecraft-account.official-link.no-profile": {
+		"message": "This Microsoft account does not own Minecraft: Java Edition."
+	},
 	"minecraft-account.official-link.not-linked-title": {
 		"message": "Microsoft account not set up yet"
 	},
