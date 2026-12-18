@@ -1,4 +1,210 @@
 <template>
+	<DefineAccountPanel v-slot="{ inDialog }">
+		<div class="flex flex-col gap-2">
+			<div
+				class="flex flex-col gap-2 rounded-xl border border-solid border-surface-5 bg-button-bg p-3"
+			>
+				<template v-if="domainSessionName">
+					<span class="text-xs text-secondary">{{ formatMessage(messages.siteAccount) }}</span>
+					<div class="flex min-w-0 items-center gap-2">
+						<span class="min-w-0 truncate font-semibold text-contrast">{{
+							domainSessionName
+						}}</span>
+						<span :class="accountTagClasses.site">{{ siteBadge }}</span>
+					</div>
+					<ButtonStyled color="red" type="outlined" class="w-full">
+						<button :disabled="signingOut" @click="domainLogoutModal?.show()">
+							<SpinnerIcon v-if="signingOut" class="animate-spin" />
+							<LogOutIcon v-else />
+							{{ formatMessage(messages.signOut) }}
+						</button>
+					</ButtonStyled>
+				</template>
+				<template v-else>
+					<span class="text-sm text-secondary">{{ formatMessage(messages.siteSignedOut) }}</span>
+					<ButtonStyled color="brand" class="w-full">
+						<button :disabled="loginDisabled || offline" @click="showDomainLogin()">
+							<LogInIcon v-if="!loginDisabled" />
+							<SpinnerIcon v-else class="animate-spin" />
+							{{ domainLoginLabel }}
+						</button>
+					</ButtonStyled>
+				</template>
+			</div>
+			<div
+				class="flex flex-col overflow-clip rounded-xl border border-solid border-surface-5 bg-button-bg"
+			>
+				<span class="px-3 pt-2 text-xs text-secondary">{{
+					formatMessage(messages.gameAccounts)
+				}}</span>
+				<p
+					v-if="
+						visibleAccounts.length === 0 &&
+						!(inDialog && (siteRolesLoading || otherSiteRoles.length))
+					"
+					class="m-0 px-3 py-2 text-sm text-secondary"
+				>
+					{{ formatMessage(messages.notSignedIn) }}
+				</p>
+				<div
+					v-for="account in visibleAccounts"
+					:key="account.account_id"
+					class="flex flex-col"
+					:class="{ 'bg-surface-3': isSelectedAccount(account) }"
+				>
+					<div class="flex items-center gap-1 px-1">
+						<button
+							class="button-base flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-2"
+							:aria-pressed="isSelectedAccount(account)"
+							@click="setAccount(account)"
+						>
+							<Avatar
+								:src="getAccountAvatarUrl(account)"
+								:size="isSelectedAccount(account) ? '36px' : '28px'"
+								pixelated
+								:unframed-natural-width="72"
+							/>
+							<div class="flex min-w-0 flex-1 flex-col text-left">
+								<span
+									class="truncate"
+									:class="
+										isSelectedAccount(account) ? 'font-semibold text-contrast' : 'text-primary'
+									"
+								>
+									{{ account.profile.name }}
+								</span>
+								<span v-if="isSelectedAccount(account)" class="text-xs text-brand">
+									{{ formatMessage(messages.currentAccount) }}
+								</span>
+								<span
+									v-else-if="duplicateAccountNames.has(account.profile.name)"
+									class="truncate text-xs text-secondary"
+								>
+									{{ account.profile.id }}
+								</span>
+							</div>
+							<span :class="accountTagClasses[accountKind(account)]">{{
+								accountTag(account)
+							}}</span>
+						</button>
+						<button
+							v-tooltip="formatMessage(messages.copyUuid)"
+							type="button"
+							class="button-base cursor-pointer border-0 bg-transparent p-1.5 text-secondary hover:text-brand"
+							@click="copyAccountUuid(account)"
+						>
+							<CopyIcon />
+						</button>
+						<button
+							v-tooltip="formatMessage(messages.removeAccount)"
+							type="button"
+							class="button-base cursor-pointer border-0 bg-transparent p-1.5 text-secondary hover:text-red"
+							@click="askRemoveAccount(account)"
+						>
+							<TrashIcon />
+						</button>
+					</div>
+					<div v-if="officialLinkFor(account)" class="flex flex-col gap-1.5 px-3 pb-2 text-xs">
+						<span
+							v-if="officialLinkFor(account)?.status === 'loading'"
+							class="flex items-center gap-1 text-secondary"
+						>
+							<SpinnerIcon class="size-3 animate-spin" />
+							{{ formatMessage(messages.linkLoading) }}
+						</span>
+						<span v-else-if="linkedRole(account)?.locked" class="text-red">
+							{{ formatMessage(messages.linkedLocked) }}
+						</span>
+						<span v-else-if="linkedRole(account)" class="text-green">
+							{{
+								linkedRole(account)?.role_name
+									? formatMessage(messages.linked, { name: linkedRole(account)?.role_name ?? '' })
+									: formatMessage(messages.linkedUnnamed)
+							}}
+						</span>
+						<span v-else-if="officialLinkFor(account)?.status === 'no_profile'" class="text-orange">
+							{{ formatMessage(messages.noProfile) }}
+						</span>
+						<template v-else-if="officialLinkFor(account)?.status === 'not_linked'">
+							<span class="text-orange">
+								{{
+									formatMessage(messages.notLinked, {
+										domain: ymclStore.activeDomain?.display_name ?? '',
+									})
+								}}
+							</span>
+							<ButtonStyled color="brand" type="outlined" size="small">
+								<button class="self-start" @click="openDomainWebsite()">
+									<ExternalIcon />
+									{{ formatMessage(messages.openWebsite) }}
+								</button>
+							</ButtonStyled>
+						</template>
+						<span
+							v-else-if="officialLinkFor(account)?.status === 'unsupported'"
+							class="text-secondary"
+						>
+							{{ formatMessage(messages.linkUnsupported) }}
+						</span>
+						<span v-else class="flex flex-wrap items-center gap-1 text-red">
+							{{ linkError(account) }}
+							<button
+								type="button"
+								class="cursor-pointer border-0 bg-transparent p-0 text-xs text-brand underline"
+								@click="loadOfficialLink(account, true)"
+							>
+								{{ formatMessage(commonMessages.retryButton) }}
+							</button>
+						</span>
+					</div>
+				</div>
+				<template v-if="inDialog && domainSessionName">
+					<button
+						v-for="role in otherSiteRoles"
+						:key="role.id"
+						type="button"
+						class="button-base flex min-w-0 cursor-pointer items-center gap-2 border-0 bg-transparent px-3 py-2"
+						:disabled="siteRoleSwitching !== null || offline"
+						@click="switchToSiteRole(role.name)"
+					>
+						<SpinnerIcon v-if="siteRoleSwitching === role.name" class="size-7 animate-spin" />
+						<Avatar v-else :src="defaultSteveHeadUrl" size="28px" pixelated />
+						<span class="min-w-0 flex-1 truncate text-left text-primary">{{ role.name }}</span>
+						<span :class="accountTagClasses.site">{{ siteBadge }}</span>
+					</button>
+					<p
+						v-if="siteRolesLoading"
+						class="m-0 flex items-center gap-2 px-3 py-2 text-sm text-secondary"
+					>
+						<SpinnerIcon class="animate-spin" />
+						{{ formatMessage(messages.loadingProfiles) }}
+					</p>
+					<div v-else-if="siteRolesError" class="flex flex-wrap items-center gap-2 px-3 py-2">
+						<span class="text-sm text-red">{{ siteRolesError }}</span>
+						<ButtonStyled size="small">
+							<button :disabled="offline" @click="loadSiteRoles()">
+								<RefreshCwIcon />{{ formatMessage(commonMessages.retryButton) }}
+							</button>
+						</ButtonStyled>
+					</div>
+				</template>
+				<div class="flex flex-col gap-2 p-2">
+					<ButtonStyled v-if="domainSessionName && !inDialog" class="w-full">
+						<button :disabled="offline" @click="showAccountPanel()">
+							<UsersIcon />
+							{{ formatMessage(messages.switchProfile) }}
+						</button>
+					</ButtonStyled>
+					<ButtonStyled v-if="!offline" class="w-full">
+						<button :disabled="loginDisabled" @click="login()">
+							<PlusIcon />
+							{{ formatMessage(messages.addOfficialAccount) }}
+						</button>
+					</ButtonStyled>
+				</div>
+			</div>
+		</div>
+	</DefineAccountPanel>
 	<div
 		v-if="offline"
 		class="flex flex-col gap-1 bg-highlight-orange border border-solid border-orange rounded-xl p-3 mt-2"
@@ -13,169 +219,7 @@
 			</button>
 		</ButtonStyled>
 	</div>
-	<div v-if="!ymclStore.isPersonal" class="mt-2 flex flex-col gap-2">
-		<div
-			class="flex flex-col gap-2 rounded-xl border border-solid border-surface-5 bg-button-bg p-3"
-		>
-			<template v-if="domainSessionName">
-				<span class="text-xs text-secondary">{{ formatMessage(messages.siteAccount) }}</span>
-				<div class="flex min-w-0 items-center gap-2">
-					<span class="min-w-0 truncate font-semibold text-contrast">{{ domainSessionName }}</span>
-					<span :class="accountTagClasses.site">{{ siteBadge }}</span>
-				</div>
-				<ButtonStyled color="red" type="outlined" class="w-full">
-					<button :disabled="signingOut" @click="domainLogoutModal?.show()">
-						<SpinnerIcon v-if="signingOut" class="animate-spin" />
-						<LogOutIcon v-else />
-						{{ formatMessage(messages.signOut) }}
-					</button>
-				</ButtonStyled>
-			</template>
-			<template v-else>
-				<span class="text-sm text-secondary">{{ formatMessage(messages.siteSignedOut) }}</span>
-				<ButtonStyled color="brand" class="w-full">
-					<button :disabled="loginDisabled || offline" @click="showDomainLogin()">
-						<LogInIcon v-if="!loginDisabled" />
-						<SpinnerIcon v-else class="animate-spin" />
-						{{ domainLoginLabel }}
-					</button>
-				</ButtonStyled>
-			</template>
-		</div>
-		<div
-			class="flex flex-col overflow-clip rounded-xl border border-solid border-surface-5 bg-button-bg"
-		>
-			<span class="px-3 pt-2 text-xs text-secondary">{{
-				formatMessage(messages.gameAccounts)
-			}}</span>
-			<p v-if="visibleAccounts.length === 0" class="m-0 px-3 py-2 text-sm text-secondary">
-				{{ formatMessage(messages.notSignedIn) }}
-			</p>
-			<div
-				v-for="account in visibleAccounts"
-				:key="account.account_id"
-				class="flex flex-col"
-				:class="{ 'bg-surface-3': isSelectedAccount(account) }"
-			>
-				<div class="flex items-center gap-1 px-1">
-					<button
-						class="button-base flex min-w-0 flex-1 cursor-pointer items-center gap-2 border-0 bg-transparent p-2"
-						:aria-pressed="isSelectedAccount(account)"
-						@click="setAccount(account)"
-					>
-						<Avatar
-							:src="getAccountAvatarUrl(account)"
-							:size="isSelectedAccount(account) ? '36px' : '28px'"
-							pixelated
-							:unframed-natural-width="72"
-						/>
-						<div class="flex min-w-0 flex-1 flex-col text-left">
-							<span
-								class="truncate"
-								:class="isSelectedAccount(account) ? 'font-semibold text-contrast' : 'text-primary'"
-							>
-								{{ account.profile.name }}
-							</span>
-							<span v-if="isSelectedAccount(account)" class="text-xs text-brand">
-								{{ formatMessage(messages.currentAccount) }}
-							</span>
-							<span
-								v-else-if="duplicateAccountNames.has(account.profile.name)"
-								class="truncate text-xs text-secondary"
-							>
-								{{ account.profile.id }}
-							</span>
-						</div>
-						<span :class="accountTagClasses[accountKind(account)]">{{ accountTag(account) }}</span>
-					</button>
-					<button
-						v-tooltip="formatMessage(messages.copyUuid)"
-						type="button"
-						class="button-base cursor-pointer border-0 bg-transparent p-1.5 text-secondary hover:text-brand"
-						@click="copyAccountUuid(account)"
-					>
-						<CopyIcon />
-					</button>
-					<button
-						v-tooltip="formatMessage(messages.removeAccount)"
-						type="button"
-						class="button-base cursor-pointer border-0 bg-transparent p-1.5 text-secondary hover:text-red"
-						@click="askRemoveAccount(account)"
-					>
-						<TrashIcon />
-					</button>
-				</div>
-				<div v-if="officialLinkFor(account)" class="flex flex-col gap-1.5 px-3 pb-2 text-xs">
-					<span
-						v-if="officialLinkFor(account)?.status === 'loading'"
-						class="flex items-center gap-1 text-secondary"
-					>
-						<SpinnerIcon class="size-3 animate-spin" />
-						{{ formatMessage(messages.linkLoading) }}
-					</span>
-					<span v-else-if="linkedRole(account)?.locked" class="text-red">
-						{{ formatMessage(messages.linkedLocked) }}
-					</span>
-					<span v-else-if="linkedRole(account)" class="text-green">
-						{{
-							linkedRole(account)?.role_name
-								? formatMessage(messages.linked, { name: linkedRole(account)?.role_name ?? '' })
-								: formatMessage(messages.linkedUnnamed)
-						}}
-					</span>
-					<span v-else-if="officialLinkFor(account)?.status === 'no_profile'" class="text-orange">
-						{{ formatMessage(messages.noProfile) }}
-					</span>
-					<template v-else-if="officialLinkFor(account)?.status === 'not_linked'">
-						<span class="text-orange">
-							{{
-								formatMessage(messages.notLinked, {
-									domain: ymclStore.activeDomain?.display_name ?? '',
-								})
-							}}
-						</span>
-						<ButtonStyled color="brand" type="outlined" size="small">
-							<button class="self-start" @click="openDomainWebsite()">
-								<ExternalIcon />
-								{{ formatMessage(messages.openWebsite) }}
-							</button>
-						</ButtonStyled>
-					</template>
-					<span
-						v-else-if="officialLinkFor(account)?.status === 'unsupported'"
-						class="text-secondary"
-					>
-						{{ formatMessage(messages.linkUnsupported) }}
-					</span>
-					<span v-else class="flex flex-wrap items-center gap-1 text-red">
-						{{ linkError(account) }}
-						<button
-							type="button"
-							class="cursor-pointer border-0 bg-transparent p-0 text-xs text-brand underline"
-							@click="loadOfficialLink(account, true)"
-						>
-							{{ formatMessage(commonMessages.retryButton) }}
-						</button>
-					</span>
-				</div>
-			</div>
-			<div class="flex flex-col gap-2 p-2">
-				<ButtonStyled v-if="domainSessionName" class="w-full">
-					<button :disabled="profileSwitchBusy || offline" @click="showProfileSwitch()">
-						<SpinnerIcon v-if="profileSwitchBusy" class="animate-spin" />
-						<UsersIcon v-else />
-						{{ formatMessage(messages.switchProfile) }}
-					</button>
-				</ButtonStyled>
-				<ButtonStyled v-if="!offline" class="w-full">
-					<button :disabled="loginDisabled" @click="login()">
-						<PlusIcon />
-						{{ formatMessage(messages.addOfficialAccount) }}
-					</button>
-				</ButtonStyled>
-			</div>
-		</div>
-	</div>
+	<div v-if="!ymclStore.isPersonal" class="mt-2"><AccountPanel :in-dialog="false" /></div>
 	<div
 		v-else-if="visibleAccounts.length === 0"
 		class="flex flex-col gap-3 bg-button-bg border border-solid border-surface-5 rounded-xl p-3 mt-2"
@@ -357,39 +401,14 @@
 	/>
 	<AddDomainModal ref="addDomainModal" />
 	<DomainLoginModal ref="domainLoginModal" @signed-in="onDomainSignedIn" />
-	<ModalWrapper ref="profileSwitchModal" :header="formatMessage(messages.switchProfileTitle)">
-		<div class="flex min-w-[22rem] flex-col gap-2">
-			<p v-if="profileSwitchLoading" class="m-0 flex items-center gap-2 text-secondary">
-				<SpinnerIcon class="animate-spin" />
-				{{ formatMessage(messages.loadingProfiles) }}
-			</p>
-			<p v-if="profileSwitchError" class="m-0 text-sm text-red">
-				{{ profileSwitchError }}
-			</p>
-			<ButtonStyled v-if="profileSwitchError && !switchProfiles.length">
-				<button :disabled="profileSwitchLoading" @click="showProfileSwitch()">
-					<RefreshCwIcon />{{ formatMessage(commonMessages.retryButton) }}
-				</button>
-			</ButtonStyled>
-			<template v-if="!profileSwitchLoading">
-				<ButtonStyled v-for="profile in switchProfiles" :key="profile.id" class="w-full">
-					<button :disabled="profileSwitchBusy" @click="switchToProfile(profile.name)">
-						<SpinnerIcon
-							v-if="profileSwitchBusy && switchingProfileName === profile.name"
-							class="animate-spin"
-						/>
-						{{ profile.name }}
-					</button>
-				</ButtonStyled>
-				<p
-					v-if="switchProfiles.length === 0 && !profileSwitchError"
-					class="m-0 text-sm text-secondary"
-				>
-					{{ formatMessage(messages.noProfiles) }}
-				</p>
-			</template>
-		</div>
-	</ModalWrapper>
+	<NewModal
+		ref="accountPanelModal"
+		:header="formatMessage(messages.accountPanelTitle)"
+		width="min(28rem, calc(95vw - 10rem))"
+		:on-hide="() => (accountPanelOpen = false)"
+	>
+		<AccountPanel :in-dialog="true" />
+	</NewModal>
 	<ModalWrapper ref="offlineAccountModal" :header="formatMessage(messages.offlineModalTitle)">
 		<div class="flex min-w-[22rem] flex-col gap-4">
 			<p class="m-0 text-secondary">{{ formatMessage(messages.offlineModalDescription) }}</p>
@@ -586,12 +605,14 @@ import {
 	ConfirmModal,
 	defineMessages,
 	injectNotificationManager,
+	NewModal,
 	StyledInput,
 	useVIntl,
 } from '@modrinth/ui'
 import { useQueryClient } from '@tanstack/vue-query'
 import { listen } from '@tauri-apps/api/event'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { createReusableTemplate } from '@vueuse/core'
 import type { Ref } from 'vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -603,7 +624,11 @@ import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 import AddDomainModal from '@/components/ymcl/AddDomainModal.vue'
 import DomainLoginModal from '@/components/ymcl/DomainLoginModal.vue'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
-import { accountsForDomain, compareMinecraftAccounts } from '@/helpers/accounts'
+import {
+	accountsForDomain,
+	compareMinecraftAccounts,
+	rolesWithoutAccount,
+} from '@/helpers/accounts'
 import { trackEvent } from '@/helpers/analytics'
 import {
 	add_offline_user,
@@ -627,6 +652,7 @@ import { domainYggdrasilRoots, ymcl, ymclErrorMessage, type YmclOfficialLink } f
 import { handleSevereError } from '@/store/error.js'
 import { useYmclStore } from '@/store/ymcl'
 
+const [DefineAccountPanel, AccountPanel] = createReusableTemplate<{ inDialog: boolean }>()
 const { formatMessage } = useVIntl()
 const { addNotification, handleError } = injectNotificationManager()
 const { offline, refreshBrowserOffline } = useNetworkStatus()
@@ -891,15 +917,7 @@ defineExpose({
 		return signingOut.value
 	},
 	confirmDomainLogout,
-	get profileSwitchPending() {
-		return profileSwitchBusy.value || profileSwitchLoading.value
-	},
-	get profileSwitchDisabled() {
-		return (
-			offline.value || loginDisabled.value || profileSwitchBusy.value || profileSwitchLoading.value
-		)
-	},
-	showProfileSwitch,
+	showAccountPanel,
 	showDomainLogin,
 })
 
@@ -1303,75 +1321,71 @@ async function onDomainSignedIn(credential: unknown) {
 	}
 }
 
-/** Portable profile switcher: lists the domain user's Minecraft profiles
- * (session-authenticated, no issuance) and swaps the active account to the
- * picked one without re-entering credentials. */
-const profileSwitchModal = ref<InstanceType<typeof ModalWrapper> | null>(null)
-const profileSwitchBusy = ref(false)
-const profileSwitchLoading = ref(false)
-const profileSwitchError = ref<string | null>(null)
-const switchProfiles = ref<{ id: string; name: string }[]>([])
-const switchingProfileName = ref<string | null>(null)
-const profileSwitchContext = computed(() =>
-	JSON.stringify([ymclStore.activeDomainId, ymclStore.session?.session.user_id ?? null]),
-)
-let profileSwitchRequest = 0
+/**
+ * The same account panel as the sidebar, opened from places without one. It
+ * also lists the site roles the session owns but has not used here yet;
+ * picking one swaps to it without entering credentials again.
+ */
+const accountPanelModal = ref<InstanceType<typeof NewModal> | null>(null)
+const accountPanelOpen = ref(false)
+const siteRoles = ref<{ id: string; name: string }[]>([])
+const siteRolesLoading = ref(false)
+const siteRolesError = ref<string | null>(null)
+const siteRoleSwitching = ref<string | null>(null)
+const otherSiteRoles = computed(() => rolesWithoutAccount(siteRoles.value, visibleAccounts.value))
+const siteSessionUser = computed(() => ymclStore.session?.session.user_id ?? null)
+let siteRolesRequest = 0
 
-watch(profileSwitchContext, () => {
-	profileSwitchRequest++
-	profileSwitchModal.value?.hide()
-	profileSwitchBusy.value = false
-	switchingProfileName.value = null
-	profileSwitchLoading.value = false
-	profileSwitchError.value = null
-	switchProfiles.value = []
+watch([() => ymclStore.activeDomainId, siteSessionUser], ([domainId], [previousDomainId]) => {
+	siteRolesRequest++
+	siteRoles.value = []
+	siteRolesLoading.value = false
+	siteRolesError.value = null
+	siteRoleSwitching.value = null
+	if (!accountPanelOpen.value) return
+	if (domainId !== previousDomainId) accountPanelModal.value?.hide()
+	else void loadSiteRoles()
 })
 
-async function showProfileSwitch() {
-	if (offline.value || profileSwitchBusy.value || profileSwitchLoading.value) return
-	if (ymclStore.session?.domain_id !== ymclStore.activeDomainId) {
-		showDomainLogin()
-		return
-	}
+function showAccountPanel() {
+	if (ymclStore.isPersonal || accountPanelOpen.value) return
+	accountPanelOpen.value = true
+	accountPanelModal.value?.show()
+	void loadSiteRoles()
+}
+
+async function loadSiteRoles() {
 	const domainId = ymclStore.activeDomainId
-	const request = ++profileSwitchRequest
-	profileSwitchError.value = null
-	profileSwitchLoading.value = true
-	switchProfiles.value = []
-	profileSwitchModal.value?.show()
+	if (offline.value || siteRoleSwitching.value || ymclStore.session?.domain_id !== domainId) return
+	const request = ++siteRolesRequest
+	siteRolesError.value = null
+	siteRolesLoading.value = true
 	try {
-		const profiles = await ymcl.yggProfiles(domainId)
-		if (request !== profileSwitchRequest) return
-		switchProfiles.value = Array.isArray(profiles) ? [...profiles] : []
+		const roles = await ymcl.yggProfiles(domainId)
+		if (request === siteRolesRequest) siteRoles.value = Array.isArray(roles) ? [...roles] : []
 	} catch (error) {
-		if (request === profileSwitchRequest) profileSwitchError.value = ymclErrorMessage(error)
+		if (request === siteRolesRequest) siteRolesError.value = ymclErrorMessage(error)
 	} finally {
-		if (request === profileSwitchRequest) profileSwitchLoading.value = false
+		if (request === siteRolesRequest) siteRolesLoading.value = false
 	}
 }
 
-async function switchToProfile(profileName: string) {
-	if (offline.value || profileSwitchBusy.value || profileSwitchLoading.value) return
+async function switchToSiteRole(roleName: string) {
 	const domainId = ymclStore.activeDomainId
-	if (ymclStore.session?.domain_id !== domainId) return
-	const request = ++profileSwitchRequest
-	profileSwitchError.value = null
-	profileSwitchBusy.value = true
-	switchingProfileName.value = profileName
+	if (offline.value || siteRoleSwitching.value || ymclStore.session?.domain_id !== domainId) return
+	const request = ++siteRolesRequest
+	siteRolesError.value = null
+	siteRolesLoading.value = false
+	siteRoleSwitching.value = roleName
 	try {
-		const result = await ymcl.yggExchange(domainId, profileName)
-		if (request !== profileSwitchRequest) return
+		const result = await ymcl.yggExchange(domainId, roleName)
+		if (request !== siteRolesRequest) return
 		await setAccount(result.credentials as unknown as MinecraftCredential)
-		if (request !== profileSwitchRequest) return
 		trackEvent('YggdrasilAccountAdd')
-		profileSwitchModal.value?.hide()
 	} catch (error) {
-		if (request === profileSwitchRequest) profileSwitchError.value = ymclErrorMessage(error)
+		if (request === siteRolesRequest) siteRolesError.value = ymclErrorMessage(error)
 	} finally {
-		if (request === profileSwitchRequest) {
-			profileSwitchBusy.value = false
-			switchingProfileName.value = null
-		}
+		if (request === siteRolesRequest) siteRoleSwitching.value = null
 	}
 }
 
@@ -1783,17 +1797,13 @@ const messages = defineMessages({
 		id: 'minecraft-account.switch-profile',
 		defaultMessage: 'Switch profile',
 	},
-	switchProfileTitle: {
-		id: 'minecraft-account.switch-profile.title',
-		defaultMessage: 'Switch Minecraft profile',
+	accountPanelTitle: {
+		id: 'minecraft-account.panel.title',
+		defaultMessage: 'Accounts',
 	},
 	loadingProfiles: {
 		id: 'minecraft-account.switch-profile.loading',
 		defaultMessage: 'Loading profiles…',
-	},
-	noProfiles: {
-		id: 'minecraft-account.switch-profile.no-profiles',
-		defaultMessage: 'This domain account has no Minecraft profiles.',
 	},
 	addMicrosoftAccount: {
 		id: 'minecraft-account.add-microsoft-account',

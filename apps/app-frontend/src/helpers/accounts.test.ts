@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { accountsForDomain } from './accounts.ts'
+import { accountsForDomain, rolesWithoutAccount } from './accounts.ts'
 
 const roots = {
 	first: ['https://first.example/authlib-injector', 'https://first.example/yggdrasil'],
@@ -60,4 +60,19 @@ test('domains never show offline or other services profiles', () => {
 	assert.ok(!ids.includes('offline'))
 	assert.ok(!ids.includes('personal-ygg'))
 	assert.ok(!ids.includes('second'))
+})
+
+test('only site roles without a signed-in account are offered separately', () => {
+	const roles = [
+		{ id: '0011223344556677889900aabbccddee', name: 'Signed' },
+		{ id: 'ffeeddccbbaa00998877665544332211', name: 'Other' },
+	]
+	const signedIn = [
+		{ account_type: 'yggdrasil', profile: { id: '00112233-4455-6677-8899-00AABBCCDDEE' } },
+		{ account_type: 'microsoft', profile: { id: 'ffeeddccbbaa00998877665544332211' } },
+	]
+	assert.deepEqual(
+		rolesWithoutAccount(roles, signedIn).map((role) => role.name),
+		['Other'],
+	)
 })

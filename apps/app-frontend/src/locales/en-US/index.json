@@ -11615,14 +11615,8 @@
 	"minecraft-account.switch-profile": {
 		"message": "Switch profile"
 	},
-	"minecraft-account.switch-profile.title": {
-		"message": "Switch Minecraft profile"
-	},
 	"minecraft-account.switch-profile.loading": {
 		"message": "Loading profiles…"
-	},
-	"minecraft-account.switch-profile.no-profiles": {
-		"message": "This domain account has no Minecraft profiles."
 	},
 	"minecraft-account.label": {
 		"message": "Minecraft account"
@@ -11689,6 +11683,15 @@
 	},
 	"minecraft-account.remove-account": {
 		"message": "Remove account"
+	},
+	"minecraft-account.panel.title": {
+		"message": "Accounts"
+	},
+	"minecraft-account.panel.manage": {
+		"message": "Switch or manage accounts"
+	},
+	"minecraft-account.panel.other-sign-in": {
+		"message": "Microsoft sign-in and accounts"
 	},
 	"minecraft-account.site-account": {
 		"message": "Website account"

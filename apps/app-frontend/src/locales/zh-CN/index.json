@@ -11632,14 +11632,8 @@
 	"minecraft-account.switch-profile": {
 		"message": "切换角色"
 	},
-	"minecraft-account.switch-profile.title": {
-		"message": "切换 Minecraft 角色"
-	},
 	"minecraft-account.switch-profile.loading": {
 		"message": "正在获取角色…"
-	},
-	"minecraft-account.switch-profile.no-profiles": {
-		"message": "该域账号没有可用的 Minecraft 角色"
 	},
 	"minecraft-account.label": {
 		"message": "Minecraft 账户"
@@ -11706,6 +11700,15 @@
 	},
 	"minecraft-account.remove-account": {
 		"message": "移除账户"
+	},
+	"minecraft-account.panel.title": {
+		"message": "账号"
+	},
+	"minecraft-account.panel.manage": {
+		"message": "切换或管理账号"
+	},
+	"minecraft-account.panel.other-sign-in": {
+		"message": "微软正版登录 / 账号管理"
 	},
 	"minecraft-account.site-account": {
 		"message": "网站账号"

@@ -34,6 +34,20 @@ export function accountsForDomain<
 	})
 }
 
+/** Site roles that have no signed-in account yet, ignoring UUID dashes and case. */
+export function rolesWithoutAccount<R extends { id: string }>(
+	roles: readonly R[],
+	accounts: readonly { account_type?: string; profile?: { id?: string } }[],
+): R[] {
+	const normalize = (id: string | undefined) => id?.replaceAll('-', '').toLowerCase()
+	const known = new Set(
+		accounts
+			.filter((account) => account.account_type === 'yggdrasil')
+			.map((account) => normalize(account.profile?.id)),
+	)
+	return roles.filter((role) => !known.has(normalize(role.id)))
+}
+
 const ACCOUNT_TYPE_ORDER: Record<string, number> = {
 	microsoft: 0,
 	yggdrasil: 1,

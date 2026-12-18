@@ -16,36 +16,50 @@ const profile = computed(() => accountsCard.value?.selectedProfile)
 const signedIn = computed(() => store.session?.domain_id === store.activeDomainId)
 const messages = defineMessages({
 	qqLogin: { id: 'app.ymcl.landing.qq-login', defaultMessage: 'Sign in with QQ' },
-	switchProfile: { id: 'minecraft-account.switch-profile', defaultMessage: 'Switch profile' },
+	manage: { id: 'minecraft-account.panel.manage', defaultMessage: 'Switch or manage accounts' },
+	otherSignIn: {
+		id: 'minecraft-account.panel.other-sign-in',
+		defaultMessage: 'Microsoft sign-in and accounts',
+	},
 	notSignedIn: { id: 'minecraft-account.not-signed-in', defaultMessage: 'Not signed in' },
-	signIn: { id: 'minecraft-account.domain-sign-in', defaultMessage: 'Sign in to {domain}' },
 	signOut: { id: 'minecraft-account.sign-out', defaultMessage: 'Sign out' },
 })
 
-function switchProfile() {
-	if (signedIn.value) void accountsCard.value?.showProfileSwitch()
-	else if (accountsCard.value) accountsCard.value.showDomainLogin()
+function signIn() {
+	if (accountsCard.value) accountsCard.value.showDomainLogin()
 	else store.requireLogin(true)
 }
 </script>
 
 <template>
-	<button
+	<div
 		v-if="store.loginRequired && store.isLauncherSite"
-		type="button"
-		class="guest-login"
-		:disabled="store.loggingIn || accountsCard?.loginDisabled"
-		@click="switchProfile"
+		class="flex max-w-full flex-col items-stretch gap-2"
 	>
-		<LogInIcon class="size-5" />
-		{{ formatMessage(messages.qqLogin) }}
-	</button>
+		<button
+			type="button"
+			class="guest-login"
+			:disabled="store.loggingIn || accountsCard?.loginDisabled"
+			@click="signIn"
+		>
+			<LogInIcon class="size-5" />
+			{{ formatMessage(messages.qqLogin) }}
+		</button>
+		<button
+			v-if="accountsCard"
+			type="button"
+			class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-solid border-white/15 bg-black/40 px-3 py-2.5 text-sm text-white transition-colors hover:bg-white/15"
+			@click="accountsCard.showAccountPanel()"
+		>
+			<UsersIcon class="size-4" />
+			{{ formatMessage(messages.otherSignIn) }}
+		</button>
+	</div>
 	<div v-else-if="accountsCard" class="flex max-w-full items-stretch gap-2">
 		<button
 			type="button"
-			class="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-solid border-white/15 bg-black/20 px-3 py-2.5 text-left text-white transition-colors hover:bg-white/15 disabled:cursor-not-allowed disabled:opacity-50"
-			:disabled="accountsCard.profileSwitchDisabled"
-			@click="switchProfile"
+			class="flex min-w-0 flex-1 items-center gap-3 rounded-xl border border-solid border-white/15 bg-black/20 px-3 py-2.5 text-left text-white transition-colors hover:bg-white/15"
+			@click="accountsCard.showAccountPanel()"
 		>
 			<Avatar
 				v-if="profile"
@@ -63,16 +77,10 @@ function switchProfile() {
 					<span v-if="profile" :class="profile.tagClass">{{ profile.tag }}</span>
 				</span>
 				<span class="truncate text-xs text-white/65">
-					{{
-						signedIn
-							? formatMessage(messages.switchProfile)
-							: formatMessage(messages.signIn, { domain: store.activeDomain?.display_name ?? '' })
-					}}
+					{{ formatMessage(messages.manage) }}
 				</span>
 			</span>
-			<SpinnerIcon v-if="accountsCard.profileSwitchPending" class="size-4 shrink-0 animate-spin" />
-			<ChevronDownIcon v-else-if="signedIn" class="size-4 shrink-0 text-white/65" />
-			<LogInIcon v-else class="size-4 shrink-0 text-white/65" />
+			<ChevronDownIcon class="size-4 shrink-0 text-white/65" />
 		</button>
 		<button
 			v-if="signedIn"
