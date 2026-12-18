@@ -35,6 +35,7 @@ const emit = defineEmits<{
 const { formatMessage } = useVIntl()
 const modal = ref<InstanceType<typeof ModalWrapper> | null>(null)
 const busy = ref(false)
+let deviceAttempt = 0
 const deviceFlow = ref<DeviceLoginFlow | null>(null)
 const deviceError = ref<string | null>(null)
 let devicePollTimer: ReturnType<typeof setTimeout> | undefined
@@ -69,7 +70,10 @@ function clearDevicePolling() {
 	}
 }
 
+/** Also abandons the current attempt, so its late replies no longer touch this dialog. */
 function resetDeviceLogin() {
+	deviceAttempt++
+	busy.value = false
 	clearDevicePolling()
 	deviceFlow.value = null
 	deviceError.value = null
@@ -87,12 +91,7 @@ function showDeviceLogin() {
 	void startDeviceLogin()
 }
 
-async function finishLogin(credentials: MinecraftCredential) {
-	emit('complete', credentials)
-	hide()
-}
-
-async function pollDeviceLogin(delay: number) {
+async function pollDeviceLogin(delay: number, attempt: number) {
 	const deviceCode = deviceFlow.value?.device_code
 	if (!deviceCode || Date.now() >= deviceExpiresAt) {
 		deviceError.value = formatMessage(messages.deviceExpired)
@@ -101,14 +100,16 @@ async function pollDeviceLogin(delay: number) {
 
 	try {
 		const result = (await poll_device_login(deviceCode)) as DeviceLoginPoll
-		if (deviceFlow.value?.device_code !== deviceCode) return
 		if (result.status === 'complete') {
-			await finishLogin(result.credentials)
+			emit('complete', result.credentials)
+			if (attempt === deviceAttempt) hide()
 			return
 		}
+		if (attempt !== deviceAttempt) return
 		const nextDelay = result.slow_down ? delay + 5000 : delay
-		devicePollTimer = setTimeout(() => void pollDeviceLogin(nextDelay), nextDelay)
+		devicePollTimer = setTimeout(() => void pollDeviceLogin(nextDelay, attempt), nextDelay)
 	} catch (error) {
+		if (attempt !== deviceAttempt) return
 		deviceError.value = error instanceof Error ? error.message : String(error)
 	}
 }
@@ -119,22 +120,24 @@ async function openDeviceVerification() {
 }
 
 async function startDeviceLogin() {
-	if (busy.value) return
+	const attempt = deviceAttempt
 	busy.value = true
 	deviceError.value = null
 	try {
 		const flow = (await begin_device_login()) as DeviceLoginFlow
+		if (attempt !== deviceAttempt) return
 		deviceFlow.value = flow
 		deviceExpiresAt = Date.now() + flow.expires_in * 1000
-		void pollDeviceLogin(Math.max(flow.interval, 1) * 1000)
+		void pollDeviceLogin(Math.max(flow.interval, 1) * 1000, attempt)
 	} catch (error) {
+		if (attempt !== deviceAttempt) return
 		deviceError.value = error instanceof Error ? error.message : String(error)
 	} finally {
-		busy.value = false
+		if (attempt === deviceAttempt) busy.value = false
 	}
 }
 
-onUnmounted(clearDevicePolling)
+onUnmounted(resetDeviceLogin)
 
 defineExpose({ showDeviceLogin, hide })
 </script>
