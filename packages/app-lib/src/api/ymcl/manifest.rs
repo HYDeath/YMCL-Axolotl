@@ -100,6 +100,13 @@ pub struct MipEndpointConfig {
 pub struct SkinsEndpointConfig {
     #[serde(default)]
     pub base_url: Option<String>,
+    /// Optional parts of the face this adapter serves: `visibility`,
+    /// `uploads`, `library_search`. Absent on adapters that predate them.
+    #[serde(default)]
+    pub features: Vec<String>,
+    /// False when the site does not let players publish textures.
+    #[serde(default)]
+    pub public_upload: Option<bool>,
 }
 
 /// Direct-connect face advertised by the adapter (YAP §6.12). `session_url`

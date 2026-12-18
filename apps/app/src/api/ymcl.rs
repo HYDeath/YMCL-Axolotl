@@ -70,6 +70,11 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_skin_library,
             ymcl_skin_collect,
             ymcl_skin_texture,
+            ymcl_skin_texture_hash,
+            ymcl_skin_features,
+            ymcl_skin_uploads,
+            ymcl_skin_upload_update,
+            ymcl_skin_upload_delete,
             ymcl_skin_domain_for_account,
             ymcl_pre_launch_check,
             ymcl_pack_apply_update,
@@ -642,7 +647,7 @@ pub async fn ymcl_skin_equip(
 }
 
 // Upload a skin PNG (base64 data) into a domain profile's wardrobe
-// invoke('plugin:ymcl|ymcl_skin_upload', { domainId, profileId, name, model, filename, data })
+// invoke('plugin:ymcl|ymcl_skin_upload', { domainId, profileId, name, model, filename, data, public })
 #[tauri::command]
 pub async fn ymcl_skin_upload(
     domain_id: String,
@@ -651,6 +656,7 @@ pub async fn ymcl_skin_upload(
     model: String,
     filename: String,
     data: String,
+    public: bool,
 ) -> Result<theseus::ymcl::skins::YmclSkinUploadResult> {
     Ok(theseus::ymcl::skins::upload_skin(
         &domain_id,
@@ -659,12 +665,13 @@ pub async fn ymcl_skin_upload(
         &model,
         &filename,
         &data,
+        public,
     )
     .await?)
 }
 
 // Upload a cape PNG (base64 data) into a domain profile's wardrobe
-// invoke('plugin:ymcl|ymcl_cape_upload', { domainId, profileId, name, filename, data })
+// invoke('plugin:ymcl|ymcl_cape_upload', { domainId, profileId, name, filename, data, public })
 #[tauri::command]
 pub async fn ymcl_cape_upload(
     domain_id: String,
@@ -672,6 +679,7 @@ pub async fn ymcl_cape_upload(
     name: Option<String>,
     filename: String,
     data: String,
+    public: bool,
 ) -> Result<theseus::ymcl::skins::YmclCapeUploadResult> {
     Ok(theseus::ymcl::skins::upload_cape(
         &domain_id,
@@ -679,6 +687,7 @@ pub async fn ymcl_cape_upload(
         name.as_deref(),
         &filename,
         &data,
+        public,
     )
     .await?)
 }
@@ -748,14 +757,72 @@ pub async fn ymcl_skin_rename(
 }
 
 // Fetch a page of the domain's public skin library
-// invoke('plugin:ymcl|ymcl_skin_library', { domainId, page, limit })
+// invoke('plugin:ymcl|ymcl_skin_library', { domainId, page, limit, query })
 #[tauri::command]
 pub async fn ymcl_skin_library(
     domain_id: String,
     page: u32,
     limit: u32,
+    query: Option<theseus::ymcl::skins::YmclLibraryQuery>,
 ) -> Result<theseus::ymcl::skins::YmclLibraryPage> {
-    Ok(theseus::ymcl::skins::fetch_library(&domain_id, page, limit).await?)
+    Ok(theseus::ymcl::skins::fetch_library(
+        &domain_id,
+        page,
+        limit,
+        &query.unwrap_or_default(),
+    )
+    .await?)
+}
+
+// Which optional wardrobe functions (public textures, own uploads, library
+// search) the domain's adapter supports
+// invoke('plugin:ymcl|ymcl_skin_features', { domainId })
+#[tauri::command]
+pub async fn ymcl_skin_features(
+    domain_id: String,
+) -> Result<theseus::ymcl::skins::YmclSkinFeatures> {
+    Ok(theseus::ymcl::skins::skin_features(&domain_id).await?)
+}
+
+// List the textures the signed-in player uploaded
+// invoke('plugin:ymcl|ymcl_skin_uploads', { domainId })
+#[tauri::command]
+pub async fn ymcl_skin_uploads(
+    domain_id: String,
+) -> Result<Vec<theseus::ymcl::skins::YmclUploadedTexture>> {
+    Ok(theseus::ymcl::skins::list_uploads(&domain_id).await?)
+}
+
+// Rename an own texture and make it public or private
+// invoke('plugin:ymcl|ymcl_skin_upload_update', { domainId, hash, name, public })
+#[tauri::command]
+pub async fn ymcl_skin_upload_update(
+    domain_id: String,
+    hash: String,
+    name: String,
+    public: bool,
+) -> Result<theseus::ymcl::skins::YmclUploadedTexture> {
+    Ok(
+        theseus::ymcl::skins::update_upload(&domain_id, &hash, &name, public)
+            .await?,
+    )
+}
+
+// Delete an own texture; one other players use is only taken out of the library
+// invoke('plugin:ymcl|ymcl_skin_upload_delete', { domainId, hash })
+#[tauri::command]
+pub async fn ymcl_skin_upload_delete(
+    domain_id: String,
+    hash: String,
+) -> Result<theseus::ymcl::skins::YmclTextureDeletion> {
+    Ok(theseus::ymcl::skins::delete_upload(&domain_id, &hash).await?)
+}
+
+// SHA-256 of a base64 PNG, used to spot textures already in the wardrobe
+// invoke('plugin:ymcl|ymcl_skin_texture_hash', { data })
+#[tauri::command]
+pub async fn ymcl_skin_texture_hash(data: String) -> Result<String> {
+    Ok(theseus::ymcl::skins::texture_hash(&data)?)
 }
 
 // Collect a public-library texture into a profile's wardrobe (idempotent)

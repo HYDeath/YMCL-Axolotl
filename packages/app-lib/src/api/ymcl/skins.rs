@@ -33,6 +33,10 @@ pub struct YmclClosetSkin {
     pub url: String,
     #[serde(default)]
     pub hash: Option<String>,
+    /// Whether other players can find the texture in the public library.
+    /// Absent on adapters without the `visibility` feature.
+    #[serde(default)]
+    pub public: Option<bool>,
 }
 
 /// A cape entry in the wardrobe.
@@ -42,6 +46,8 @@ pub struct YmclClosetCape {
     #[serde(default)]
     pub name: Option<String>,
     pub url: String,
+    #[serde(default)]
+    pub hash: Option<String>,
 }
 
 /// What a profile currently wears. `skin` is null when the profile has no
@@ -101,6 +107,17 @@ pub struct YmclLibraryEntry {
     #[serde(default)]
     pub variant: Option<String>,
     pub url: String,
+    #[serde(default)]
+    pub public: Option<bool>,
+    /// In-game name of the uploader; empty when the site does not show it.
+    #[serde(default)]
+    pub uploader: Option<String>,
+    /// How many characters currently wear the texture.
+    #[serde(default)]
+    pub uses: Option<u64>,
+    /// True when the signed-in player uploaded it.
+    #[serde(default)]
+    pub mine: Option<bool>,
 }
 
 /// A page of the public skin library.
@@ -112,6 +129,54 @@ pub struct YmclLibraryPage {
     pub has_more: bool,
     #[serde(default)]
     pub items: Vec<YmclLibraryEntry>,
+}
+
+/// Optional wardrobe functions the domain's adapter supports.
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct YmclSkinFeatures {
+    /// Uploads accept `public` and report it back.
+    pub visibility: bool,
+    /// `/uploads` lists, edits and deletes the player's own textures.
+    pub uploads: bool,
+    /// `/library` accepts `q`, `type` and `sort`.
+    pub library_search: bool,
+    /// The site currently lets players publish textures.
+    pub public_upload: bool,
+}
+
+impl YmclSkinFeatures {
+    fn from_config(config: Option<&SkinsEndpointConfig>) -> Self {
+        let Some(config) = config else {
+            return Self::default();
+        };
+        let has = |name: &str| config.features.iter().any(|item| item == name);
+        let visibility = has("visibility");
+        Self {
+            visibility,
+            uploads: has("uploads"),
+            library_search: has("library_search"),
+            public_upload: visibility && config.public_upload.unwrap_or(true),
+        }
+    }
+}
+
+/// Reads the optional wardrobe functions, re-probing the adapter when the
+/// cached capabilities list none so an adapter update is picked up.
+pub async fn skin_features(domain_id: &str) -> crate::Result<YmclSkinFeatures> {
+    let cached = super::registry::domain_capabilities(domain_id).await?;
+    let features = YmclSkinFeatures::from_config(cached.skins.as_ref());
+    if features != YmclSkinFeatures::default() {
+        return Ok(features);
+    }
+    match super::registry::refresh_capabilities(domain_id).await {
+        Ok(fresh) => Ok(YmclSkinFeatures::from_config(fresh.skins.as_ref())),
+        Err(error) => {
+            tracing::warn!(
+                "Could not re-probe the skins face of {domain_id}: {error}"
+            );
+            Ok(features)
+        }
+    }
 }
 
 pub fn default_skins_base_url(origin: &str) -> String {
@@ -176,6 +241,27 @@ pub struct YmclSkinDomainMatch {
     pub skins_enabled: bool,
 }
 
+/// Keeps the reason the site gave for a refused request, so the player reads
+/// that sentence instead of a URL and a status code.
+fn skins_request_error(error: crate::Error) -> crate::Error {
+    let status = match error.raw.as_ref() {
+        crate::ErrorKind::LabrinthError(reason)
+            if !reason.description.trim().is_empty() =>
+        {
+            return crate::ErrorKind::OtherError(reason.description.clone())
+                .into();
+        }
+        crate::ErrorKind::HttpError { status, .. } => *status,
+        _ => return error,
+    };
+    let message = match status {
+        413 => "文件太大，站点拒绝接收".to_string(),
+        429 => "操作太频繁，请稍后再试".to_string(),
+        status => format!("皮肤服务返回了错误（HTTP {status}）"),
+    };
+    crate::ErrorKind::OtherError(message).into()
+}
+
 /// Performs an authenticated skins-face request and decodes the JSON
 /// response, surfacing YAP §6.2 error envelopes as readable errors.
 async fn skins_request(
@@ -191,9 +277,8 @@ async fn skins_request(
         super::auth::domain_request(&state, domain_id, method, &url, json_body)
             .await
             .map_err(|error| {
-                crate::ErrorKind::OtherError(format!(
-                    "Domain skin service request to {url} failed: {error}"
-                ))
+                tracing::warn!("Skin service request to {url} failed: {error}");
+                skins_request_error(error)
             })?;
     if bytes.is_empty() {
         return Ok(serde_json::Value::Null);
@@ -208,10 +293,7 @@ async fn skins_request(
             .get("message")
             .and_then(|message| message.as_str())
             .unwrap_or(code);
-        return Err(crate::ErrorKind::OtherError(format!(
-            "Domain skin service error: {message}"
-        ))
-        .into());
+        return Err(crate::ErrorKind::OtherError(message.to_string()).into());
     }
     Ok(value)
 }
@@ -268,6 +350,40 @@ pub async fn equip(
     Ok(serde_json::from_value(equipped)?)
 }
 
+/// Decodes a base64 PNG, with or without a `data:image/png;base64,` prefix.
+fn decode_texture(data: &str) -> crate::Result<Vec<u8>> {
+    use base64::Engine as _;
+    let payload = data.rsplit("base64,").next().unwrap_or(data);
+    base64::engine::general_purpose::STANDARD
+        .decode(payload.trim())
+        .map_err(|error| {
+            crate::ErrorKind::InputError(format!(
+                "Invalid texture image payload: {error}"
+            ))
+            .into()
+        })
+}
+
+/// SHA-256 of a base64 PNG: the id the skin station files it under.
+pub fn texture_hash(data: &str) -> crate::Result<String> {
+    use sha2::Digest as _;
+    Ok(format!("{:x}", sha2::Sha256::digest(decode_texture(data)?)))
+}
+
+/// Refuses a public upload the adapter would silently store as private.
+fn ensure_can_publish(
+    features: YmclSkinFeatures,
+    public: bool,
+) -> crate::Result<()> {
+    if public && !features.public_upload {
+        return Err(crate::ErrorKind::InputError(
+            "该域暂不支持公开皮肤，请选择私有".to_string(),
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// Uploads a skin PNG into the wardrobe without equipping it. `data` is the
 /// PNG as base64 (optionally a `data:image/png;base64,…` URL) — the transfer
 /// channel is base64-in-JSON, matching the adapter upload constraint that
@@ -279,16 +395,13 @@ pub async fn upload_skin(
     model: &str,
     filename: &str,
     data: &str,
+    public: bool,
 ) -> crate::Result<YmclSkinUploadResult> {
     use base64::Engine as _;
-    let payload = data.rsplit("base64,").next().unwrap_or(data);
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(payload.trim())
-        .map_err(|error| {
-            crate::ErrorKind::InputError(format!(
-                "Invalid skin image payload: {error}"
-            ))
-        })?;
+    let bytes = decode_texture(data)?;
+    if public {
+        ensure_can_publish(skin_features(domain_id).await?, public)?;
+    }
     let value = skins_request(
         domain_id,
         Method::POST,
@@ -297,6 +410,7 @@ pub async fn upload_skin(
             "filename": filename,
             "model": model,
             "name": name,
+            "public": public,
             "data": base64::engine::general_purpose::STANDARD.encode(bytes),
         })),
     )
@@ -318,16 +432,13 @@ pub async fn upload_cape(
     name: Option<&str>,
     filename: &str,
     data: &str,
+    public: bool,
 ) -> crate::Result<YmclCapeUploadResult> {
     use base64::Engine as _;
-    let payload = data.rsplit("base64,").next().unwrap_or(data);
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(payload.trim())
-        .map_err(|error| {
-            crate::ErrorKind::InputError(format!(
-                "Invalid cape image payload: {error}"
-            ))
-        })?;
+    let bytes = decode_texture(data)?;
+    if public {
+        ensure_can_publish(skin_features(domain_id).await?, public)?;
+    }
     let value = skins_request(
         domain_id,
         Method::POST,
@@ -335,6 +446,7 @@ pub async fn upload_cape(
         Some(serde_json::json!({
             "filename": filename,
             "name": name,
+            "public": public,
             "data": base64::engine::general_purpose::STANDARD.encode(bytes),
         })),
     )
@@ -428,19 +540,121 @@ pub async fn rename_texture(
     Ok(())
 }
 
+/// Search and order for the public library. Only sent to adapters with the
+/// `library_search` feature; older ones ignore the parameters.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct YmclLibraryQuery {
+    #[serde(default)]
+    pub q: Option<String>,
+    /// `skin | cape`; absent lists both.
+    #[serde(default, alias = "type")]
+    pub kind: Option<String>,
+    /// `new | hot`.
+    #[serde(default)]
+    pub sort: Option<String>,
+}
+
+fn library_path(page: u32, limit: u32, query: &YmclLibraryQuery) -> String {
+    let mut path = format!("/library?page={page}&limit={limit}");
+    for (key, value) in [
+        ("q", &query.q),
+        ("type", &query.kind),
+        ("sort", &query.sort),
+    ] {
+        let value = value.as_deref().unwrap_or_default().trim();
+        if !value.is_empty() {
+            path.push_str(&format!("&{key}={}", urlencoding::encode(value)));
+        }
+    }
+    path
+}
+
 /// Fetches a page of the public skin library (YAP §6.11).
 pub async fn fetch_library(
     domain_id: &str,
     page: u32,
     limit: u32,
+    query: &YmclLibraryQuery,
 ) -> crate::Result<YmclLibraryPage> {
     let value = skins_request(
         domain_id,
         Method::GET,
-        &format!("/library?page={page}&limit={limit}"),
+        &library_path(page, limit, query),
         None,
     )
     .await?;
+    Ok(serde_json::from_value(value)?)
+}
+
+/// A texture the signed-in player uploaded.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct YmclUploadedTexture {
+    pub hash: String,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// `skin | cape`.
+    #[serde(default, alias = "type")]
+    pub entry_type: Option<String>,
+    #[serde(default)]
+    pub variant: Option<String>,
+    pub url: String,
+    #[serde(default)]
+    pub public: bool,
+    #[serde(default)]
+    pub uses: u64,
+    /// Epoch milliseconds.
+    #[serde(default)]
+    pub uploaded_at: Option<i64>,
+}
+
+/// What deleting an own texture did. A texture other players still use is
+/// taken out of the public library instead of being deleted.
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct YmclTextureDeletion {
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub unpublished: bool,
+}
+
+fn upload_path(hash: &str) -> String {
+    format!("/uploads/{}", urlencoding::encode(hash))
+}
+
+/// Lists the textures the signed-in player uploaded, newest first.
+pub async fn list_uploads(
+    domain_id: &str,
+) -> crate::Result<Vec<YmclUploadedTexture>> {
+    let mut value =
+        skins_request(domain_id, Method::GET, "/uploads", None).await?;
+    Ok(serde_json::from_value(value["items"].take())?)
+}
+
+/// Renames an own texture and sets whether other players can find it.
+pub async fn update_upload(
+    domain_id: &str,
+    hash: &str,
+    name: &str,
+    public: bool,
+) -> crate::Result<YmclUploadedTexture> {
+    let mut value = skins_request(
+        domain_id,
+        Method::PATCH,
+        &upload_path(hash),
+        Some(serde_json::json!({ "name": name.trim(), "public": public })),
+    )
+    .await?;
+    Ok(serde_json::from_value(value["texture"].take())?)
+}
+
+/// Deletes an own texture from the skin station.
+pub async fn delete_upload(
+    domain_id: &str,
+    hash: &str,
+) -> crate::Result<YmclTextureDeletion> {
+    let value =
+        skins_request(domain_id, Method::DELETE, &upload_path(hash), None)
+            .await?;
     Ok(serde_json::from_value(value)?)
 }
 
@@ -631,6 +845,112 @@ mod adapter_contract_tests {
         assert_eq!(page.items[0].entry_type.as_deref(), Some("skin"));
         assert_eq!(page.items[1].entry_type.as_deref(), Some("cape"));
         assert_eq!(page.items[0].variant.as_deref(), Some("SLIM"));
+    }
+
+    /// Adapters that predate the optional functions advertise none of them.
+    #[test]
+    fn reads_optional_skin_features() {
+        let old: super::super::manifest::YmclCapabilities =
+            serde_json::from_str(r#"{ "capabilities": ["skins"] }"#).unwrap();
+        assert_eq!(
+            YmclSkinFeatures::from_config(old.skins.as_ref()),
+            YmclSkinFeatures::default()
+        );
+
+        let new: super::super::manifest::YmclCapabilities =
+            serde_json::from_str(
+                r#"{ "capabilities": ["skins"], "skins": {
+                    "features": ["visibility", "uploads", "library_search"],
+                    "public_upload": false } }"#,
+            )
+            .unwrap();
+        let features = YmclSkinFeatures::from_config(new.skins.as_ref());
+        assert!(features.visibility && features.uploads);
+        assert!(features.library_search);
+        assert!(!features.public_upload);
+    }
+
+    #[test]
+    fn refuses_to_publish_without_support() {
+        let private_only = YmclSkinFeatures::default();
+        assert!(ensure_can_publish(private_only, false).is_ok());
+        assert!(ensure_can_publish(private_only, true).is_err());
+        let open = YmclSkinFeatures {
+            visibility: true,
+            public_upload: true,
+            ..Default::default()
+        };
+        assert!(ensure_can_publish(open, true).is_ok());
+    }
+
+    #[test]
+    fn library_path_sends_only_filled_filters() {
+        assert_eq!(
+            library_path(2, 24, &YmclLibraryQuery::default()),
+            "/library?page=2&limit=24"
+        );
+        let query = YmclLibraryQuery {
+            q: Some(" 夜&行 ".to_string()),
+            kind: Some("cape".to_string()),
+            sort: Some(String::new()),
+        };
+        assert_eq!(
+            library_path(1, 24, &query),
+            "/library?page=1&limit=24&q=%E5%A4%9C%26%E8%A1%8C&type=cape"
+        );
+    }
+
+    #[test]
+    fn parses_own_uploads() {
+        let item: YmclUploadedTexture = serde_json::from_str(
+            r#"{ "hash": "abc", "name": "夜行", "type": "skin",
+                 "variant": "SLIM", "url": "https://d.example/abc.png",
+                 "public": true, "uses": 3, "uploaded_at": 1766000000000 }"#,
+        )
+        .unwrap();
+        assert!(item.public);
+        assert_eq!(item.uses, 3);
+        assert_eq!(item.entry_type.as_deref(), Some("skin"));
+    }
+
+    #[test]
+    fn texture_hash_matches_the_station_id() {
+        let expected =
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        assert_eq!(texture_hash("YWJj").unwrap(), expected);
+        assert_eq!(
+            texture_hash("data:image/png;base64,YWJj").unwrap(),
+            expected
+        );
+    }
+
+    /// The player reads the site's own reason, without the request URL.
+    #[test]
+    fn refused_requests_keep_the_site_reason() {
+        let refused: crate::Error =
+            crate::ErrorKind::LabrinthError(crate::error::LabrinthError {
+                error: "invalid_skin".to_string(),
+                description: "皮肤文件不能超过 200KB（当前 300KB）".to_string(),
+                status: Some(400),
+                method: None,
+                url: Some("https://d.example/x".to_string()),
+                route: None,
+            })
+            .into();
+        assert_eq!(
+            skins_request_error(refused).to_string(),
+            "Error: 皮肤文件不能超过 200KB（当前 300KB）"
+        );
+        let limited: crate::Error = crate::ErrorKind::HttpError {
+            status: 429,
+            method: "POST".to_string(),
+            url: "https://d.example/x".to_string(),
+        }
+        .into();
+        assert_eq!(
+            skins_request_error(limited).to_string(),
+            "Error: 操作太频繁，请稍后再试"
+        );
     }
 
     /// YAP §6.2 error envelope must surface as a readable message.
