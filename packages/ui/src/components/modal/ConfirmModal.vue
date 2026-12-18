@@ -40,7 +40,7 @@
 				<ButtonStyled>
 					<button class="!shadow-none" @click="hide()">
 						<XIcon />
-						Cancel
+						{{ formatMessage(commonMessages.cancelButton) }}
 					</button>
 				</ButtonStyled>
 				<ButtonStyled :color="danger ? 'red' : 'brand'">
@@ -59,6 +59,8 @@ import { TrashIcon, XIcon } from '@modrinth/assets'
 import { renderString } from '@modrinth/utils'
 import { computed, ref } from 'vue'
 
+import { useVIntl } from '../../composables/i18n'
+import { commonMessages } from '../../utils/common-messages'
 import ButtonStyled from '../base/ButtonStyled.vue'
 import StyledInput from '../base/StyledInput.vue'
 import NewModal from './NewModal.vue'
@@ -111,6 +113,7 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['proceed'])
+const { formatMessage } = useVIntl()
 const modal = ref(null)
 
 const confirmation_typed = ref('')
