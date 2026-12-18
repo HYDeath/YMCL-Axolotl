@@ -8536,6 +8536,18 @@
 	"app.skins.delete-modal.title": {
 		"message": "你确定要删除这个皮肤吗？"
 	},
+	"app.skins.domain-library.intro": {
+		"message": "这里是{domain}自己的皮肤库。你上传或收藏的皮肤保存在你的{domain}账号里，换上后重新进服，其他玩家看到的就是这套皮肤。"
+	},
+	"app.skins.domain-library.shared": {
+		"message": "上传默认是私有的，只有选择「公开」才会分享到皮肤库。公开后，所有玩家都能看到并使用。"
+	},
+	"app.skins.domain-library.title": {
+		"message": "{domain}皮肤库"
+	},
+	"app.skins.domain-library.upload": {
+		"message": "上传仅支持 PNG 格式的 Minecraft 皮肤（64×64 或 64×32 像素）或披风（如 64×32 像素），文件不超过 200 KB。"
+	},
 	"app.skins.domain.apply-button": {
 		"message": "一键切换"
 	},
@@ -8545,35 +8557,47 @@
 	"app.skins.domain.collect-button": {
 		"message": "添加到衣柜"
 	},
-	"app.skins.domain.collected-notice": {
-		"message": "已加入衣柜。"
-	},
-	"app.skins.domain.delete.description": {
-		"message": "皮肤将从 {domain} 的衣柜中移除；如果它正被装备，也会一并卸下。"
-	},
-	"app.skins.domain.delete.failed": {
-		"message": "皮肤删除失败：{message}"
-	},
-	"app.skins.domain.delete.title": {
-		"message": "确定从域中删除这个皮肤吗？"
-	},
-	"app.skins.domain.empty-capes": {
-		"message": "该域还没有提供披风。"
+	"app.skins.domain.collected-select-notice": {
+		"message": "已加入衣柜，点「一键切换」即可穿上。"
 	},
 	"app.skins.domain.empty-capes-upload": {
-		"message": "此衣柜暂无披肩。请上传一个，或从库中选择。"
+		"message": "衣柜里还没有披风。可以上传一件，或从皮肤库里添加。"
 	},
 	"app.skins.domain.empty-library": {
 		"message": "该域的皮肤库还是空的。"
 	},
 	"app.skins.domain.empty-skins": {
-		"message": "该域的衣柜里还没有皮肤，先上传一件吧。"
+		"message": "衣柜里还没有皮肤。可以上传一件，或从皮肤库里添加。"
 	},
 	"app.skins.domain.equip-failed": {
 		"message": "切换失败：{message}"
 	},
 	"app.skins.domain.equipped-badge": {
 		"message": "已装备"
+	},
+	"app.skins.domain.library.kind-all": {
+		"message": "全部"
+	},
+	"app.skins.domain.library.kind-filter": {
+		"message": "类型"
+	},
+	"app.skins.domain.library.mine": {
+		"message": "我上传的"
+	},
+	"app.skins.domain.library.sort-hot": {
+		"message": "最多人用"
+	},
+	"app.skins.domain.library.sort-label": {
+		"message": "排序"
+	},
+	"app.skins.domain.library.sort-new": {
+		"message": "最新"
+	},
+	"app.skins.domain.library.uploader": {
+		"message": "{name} 上传"
+	},
+	"app.skins.domain.library.uses": {
+		"message": "{count} 人在用"
 	},
 	"app.skins.domain.load-failed": {
 		"message": "域衣柜加载失败：{message}"
@@ -8584,14 +8608,50 @@
 	"app.skins.domain.no-cape": {
 		"message": "不穿披风"
 	},
+	"app.skins.domain.no-results": {
+		"message": "没有找到匹配的皮肤或披风。"
+	},
 	"app.skins.domain.profile-label": {
 		"message": "角色"
+	},
+	"app.skins.domain.remove.action": {
+		"message": "移出衣柜"
+	},
+	"app.skins.domain.remove.description": {
+		"message": "只会从你在 {domain} 的衣柜里移除，正在穿着它的角色不受影响。"
+	},
+	"app.skins.domain.remove.failed": {
+		"message": "移除失败：{message}"
+	},
+	"app.skins.domain.remove.title": {
+		"message": "要把「{name}」移出衣柜吗？"
+	},
+	"app.skins.domain.rename.action": {
+		"message": "重命名"
+	},
+	"app.skins.domain.rename.failed": {
+		"message": "重命名失败：{message}"
+	},
+	"app.skins.domain.rename.save": {
+		"message": "保存"
+	},
+	"app.skins.domain.rename.success": {
+		"message": "已重命名"
+	},
+	"app.skins.domain.rename.title": {
+		"message": "重命名"
 	},
 	"app.skins.domain.reset-button": {
 		"message": "重置"
 	},
 	"app.skins.domain.retry-button": {
 		"message": "重试"
+	},
+	"app.skins.domain.search-library-placeholder": {
+		"message": "搜索名称或上传者"
+	},
+	"app.skins.domain.search-placeholder": {
+		"message": "搜索名称"
 	},
 	"app.skins.domain.tabs.capes": {
 		"message": "披风"
@@ -8602,6 +8662,9 @@
 	"app.skins.domain.tabs.skins": {
 		"message": "皮肤"
 	},
+	"app.skins.domain.tabs.uploads": {
+		"message": "我的上传"
+	},
 	"app.skins.domain.title": {
 		"message": "域衣柜"
 	},
@@ -8609,31 +8672,55 @@
 		"message": "上传皮肤"
 	},
 	"app.skins.domain.upload-cape-button": {
-		"message": "上传披肩"
+		"message": "上传披风"
+	},
+	"app.skins.domain.upload.applied": {
+		"message": "已上传并穿上，重新进服后生效。"
+	},
+	"app.skins.domain.upload.apply-label": {
+		"message": "上传后立即给 {profile} 穿上"
 	},
 	"app.skins.domain.upload.cape-failed": {
-		"message": "披肩上传失败：{message}"
+		"message": "披风上传失败：{message}"
 	},
-	"app.skins.domain.upload.cape-file-hint": {
-		"message": "请选择 PNG 披肩文件"
+	"app.skins.domain.upload.cape-requirements": {
+		"message": "仅支持 PNG 格式的 Minecraft 披风（如 64×32 像素），文件不超过 200 KB。"
 	},
 	"app.skins.domain.upload.cape-success": {
-		"message": "披肩已添加到域衣柜。"
+		"message": "披风已放进衣柜。"
 	},
-	"app.skins.domain.upload.cape-title": {
-		"message": "上传披肩到域"
+	"app.skins.domain.upload.choose-file": {
+		"message": "点击选择 PNG 文件，或把文件拖进来"
 	},
-	"app.skins.domain.upload.description": {
-		"message": "皮肤将上传到 {domain} 并加入你的衣柜，不会自动装备。"
+	"app.skins.domain.upload.dialog-description": {
+		"message": "点确认之前不会发送任何内容。上传后会放进你的衣柜。"
+	},
+	"app.skins.domain.upload.dialog-title": {
+		"message": "上传到{domain}"
+	},
+	"app.skins.domain.upload.duplicate-library": {
+		"message": "皮肤库里已经有相同的文件「{name}」，可以直接加入衣柜，不用再上传。"
+	},
+	"app.skins.domain.upload.duplicate-owned": {
+		"message": "你的衣柜里已经有相同的文件「{name}」。再次上传会覆盖它的名称和设置。"
 	},
 	"app.skins.domain.upload.failed": {
 		"message": "皮肤上传失败：{message}"
 	},
-	"app.skins.domain.upload.file-hint": {
-		"message": "选择 PNG 皮肤文件"
+	"app.skins.domain.upload.kind-cape": {
+		"message": "披风"
+	},
+	"app.skins.domain.upload.kind-label": {
+		"message": "类型"
+	},
+	"app.skins.domain.upload.kind-skin": {
+		"message": "皮肤"
 	},
 	"app.skins.domain.upload.model-classic": {
 		"message": "粗（Classic）"
+	},
+	"app.skins.domain.upload.model-detected": {
+		"message": "已根据文件自动识别。如果预览里的手臂不对，可以在这里改。"
 	},
 	"app.skins.domain.upload.model-label": {
 		"message": "手臂样式"
@@ -8644,17 +8731,107 @@
 	"app.skins.domain.upload.name-label": {
 		"message": "名称"
 	},
-	"app.skins.domain.upload.name-placeholder": {
-		"message": "可选的显示名称"
+	"app.skins.domain.upload.name-placeholder-required": {
+		"message": "给它起个名字（最多 32 个字）"
 	},
-	"app.skins.domain.upload.proceed": {
-		"message": "上传"
+	"app.skins.domain.upload.name-required": {
+		"message": "请填写名称。"
+	},
+	"app.skins.domain.upload.no-file": {
+		"message": "请先选择一张 PNG 图片。"
+	},
+	"app.skins.domain.upload.no-profile": {
+		"message": "请先选择一个角色，再上传。"
+	},
+	"app.skins.domain.upload.not-applied": {
+		"message": "已放进衣柜，但没能穿上：{message}"
+	},
+	"app.skins.domain.upload.not-cape": {
+		"message": "这张图片不是 Minecraft 披风：披风通常是 64×32 像素，这张是 {width}×{height}。"
+	},
+	"app.skins.domain.upload.not-png": {
+		"message": "文件格式不对：只能上传 PNG 图片。"
+	},
+	"app.skins.domain.upload.not-skin": {
+		"message": "这张图片不是 Minecraft 皮肤：皮肤必须是 64×64 或 64×32 像素，这张是 {width}×{height}。"
+	},
+	"app.skins.domain.upload.pick-failed": {
+		"message": "无法打开文件选择窗口：{message}"
+	},
+	"app.skins.domain.upload.preview-empty": {
+		"message": "选择文件后，这里会显示预览。"
+	},
+	"app.skins.domain.upload.proceed-apply": {
+		"message": "上传并穿上"
+	},
+	"app.skins.domain.upload.proceed-wardrobe": {
+		"message": "上传到衣柜"
+	},
+	"app.skins.domain.upload.publish-refused": {
+		"message": "站点把这次上传存成了私有，其他玩家看不到它。"
+	},
+	"app.skins.domain.upload.read-failed": {
+		"message": "无法读取所选文件：{message}"
+	},
+	"app.skins.domain.upload.replace-file": {
+		"message": "{filename}（点击更换）"
+	},
+	"app.skins.domain.upload.skin-requirements": {
+		"message": "仅支持 PNG 格式的 Minecraft 皮肤（64×64 或 64×32 像素），文件不超过 200 KB。"
 	},
 	"app.skins.domain.upload.success": {
-		"message": "皮肤已加入域衣柜。"
+		"message": "皮肤已放进衣柜。"
 	},
-	"app.skins.domain.upload.title": {
-		"message": "向域上传皮肤"
+	"app.skins.domain.upload.too-large": {
+		"message": "文件太大（{size} KB）：不能超过 200 KB。"
+	},
+	"app.skins.domain.uploads.delete-description": {
+		"message": "会从皮肤库、你的衣柜和你的角色上一并删除，无法恢复。如果其他玩家正在使用，则只会下架，他们不受影响。"
+	},
+	"app.skins.domain.uploads.delete-failed": {
+		"message": "删除失败：{message}"
+	},
+	"app.skins.domain.uploads.delete-title": {
+		"message": "要删除「{name}」吗？"
+	},
+	"app.skins.domain.uploads.deleted": {
+		"message": "已删除。"
+	},
+	"app.skins.domain.uploads.details": {
+		"message": "{kind, select, cape {披风} slim {皮肤 · 纤细} other {皮肤 · 经典}} · {uses, plural, =0 {还没有角色在穿} other {# 个角色在穿}}"
+	},
+	"app.skins.domain.uploads.edit-title": {
+		"message": "编辑上传"
+	},
+	"app.skins.domain.uploads.empty": {
+		"message": "你还没有上传过皮肤或披风。"
+	},
+	"app.skins.domain.uploads.save-failed": {
+		"message": "保存失败：{message}"
+	},
+	"app.skins.domain.uploads.saved": {
+		"message": "已保存。"
+	},
+	"app.skins.domain.uploads.unpublished": {
+		"message": "其他玩家仍在使用，已改为下架，并移出你的衣柜。"
+	},
+	"app.skins.domain.visibility.label": {
+		"message": "谁能看到"
+	},
+	"app.skins.domain.visibility.private": {
+		"message": "私有"
+	},
+	"app.skins.domain.visibility.private-hint": {
+		"message": "只有你自己能在皮肤库里找到和使用。穿上后，其他玩家在游戏里仍会看到你的样子。"
+	},
+	"app.skins.domain.visibility.public": {
+		"message": "公开"
+	},
+	"app.skins.domain.visibility.public-hint": {
+		"message": "其他玩家能在皮肤库里看到它，也可以加入自己的衣柜并穿上。"
+	},
+	"app.skins.domain.visibility.unavailable": {
+		"message": "该域暂不支持公开皮肤，目前只能保存为私有。"
 	},
 	"app.skins.dropped-file-error.text": {
 		"message": "无法读取拖放的文件。"

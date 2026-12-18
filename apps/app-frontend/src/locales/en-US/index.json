@@ -8519,6 +8519,18 @@
 	"app.skins.delete-modal.title": {
 		"message": "Are you sure you want to delete this skin?"
 	},
+	"app.skins.domain-library.intro": {
+		"message": "This is {domain}'s own skin library. Skins you upload or add are kept in your {domain} account. Put one on and rejoin the server, and other players see it on you."
+	},
+	"app.skins.domain-library.shared": {
+		"message": "Uploads are private unless you choose Public. Public skins and capes can be seen and used by every player."
+	},
+	"app.skins.domain-library.title": {
+		"message": "{domain} skin library"
+	},
+	"app.skins.domain-library.upload": {
+		"message": "Uploads must be PNG Minecraft skins (64×64 or 64×32 pixels) or capes (such as 64×32 pixels), up to 200 KB."
+	},
 	"app.skins.domain.apply-button": {
 		"message": "Apply"
 	},
@@ -8528,20 +8540,8 @@
 	"app.skins.domain.collect-button": {
 		"message": "Add to wardrobe"
 	},
-	"app.skins.domain.collected-notice": {
-		"message": "Added to your wardrobe."
-	},
-	"app.skins.domain.delete.description": {
-		"message": "The skin is removed from your wardrobe on {domain}. If it is currently equipped, it is taken off as well."
-	},
-	"app.skins.domain.delete.failed": {
-		"message": "Failed to delete the skin: {message}"
-	},
-	"app.skins.domain.delete.title": {
-		"message": "Delete this skin from the domain?"
-	},
-	"app.skins.domain.empty-capes": {
-		"message": "This domain does not offer any capes yet."
+	"app.skins.domain.collected-select-notice": {
+		"message": "Added to your wardrobe. Apply it to put it on."
 	},
 	"app.skins.domain.empty-capes-upload": {
 		"message": "No capes in this wardrobe yet. Upload one or pick from the library."
@@ -8550,13 +8550,37 @@
 		"message": "The domain skin library is empty."
 	},
 	"app.skins.domain.empty-skins": {
-		"message": "No skins in this domain wardrobe yet. Upload one to get started."
+		"message": "No skins in this domain wardrobe yet. Upload one or pick from the library."
 	},
 	"app.skins.domain.equip-failed": {
 		"message": "Failed to apply: {message}"
 	},
 	"app.skins.domain.equipped-badge": {
 		"message": "Equipped"
+	},
+	"app.skins.domain.library.kind-all": {
+		"message": "All"
+	},
+	"app.skins.domain.library.kind-filter": {
+		"message": "Type"
+	},
+	"app.skins.domain.library.mine": {
+		"message": "Uploaded by you"
+	},
+	"app.skins.domain.library.sort-hot": {
+		"message": "Most worn"
+	},
+	"app.skins.domain.library.sort-label": {
+		"message": "Sort by"
+	},
+	"app.skins.domain.library.sort-new": {
+		"message": "Newest"
+	},
+	"app.skins.domain.library.uploader": {
+		"message": "By {name}"
+	},
+	"app.skins.domain.library.uses": {
+		"message": "{count, plural, one {# wearing it} other {# wearing it}}"
 	},
 	"app.skins.domain.load-failed": {
 		"message": "Failed to load the domain wardrobe: {message}"
@@ -8567,14 +8591,50 @@
 	"app.skins.domain.no-cape": {
 		"message": "No cape"
 	},
+	"app.skins.domain.no-results": {
+		"message": "Nothing matches your search."
+	},
 	"app.skins.domain.profile-label": {
 		"message": "Character"
+	},
+	"app.skins.domain.remove.action": {
+		"message": "Remove from wardrobe"
+	},
+	"app.skins.domain.remove.description": {
+		"message": "It only leaves your wardrobe on {domain}. Characters already wearing it keep it."
+	},
+	"app.skins.domain.remove.failed": {
+		"message": "Failed to remove it: {message}"
+	},
+	"app.skins.domain.remove.title": {
+		"message": "Remove \"{name}\" from your wardrobe?"
+	},
+	"app.skins.domain.rename.action": {
+		"message": "Rename"
+	},
+	"app.skins.domain.rename.failed": {
+		"message": "Failed to rename: {message}"
+	},
+	"app.skins.domain.rename.save": {
+		"message": "Save"
+	},
+	"app.skins.domain.rename.success": {
+		"message": "Renamed."
+	},
+	"app.skins.domain.rename.title": {
+		"message": "Rename"
 	},
 	"app.skins.domain.reset-button": {
 		"message": "Reset"
 	},
 	"app.skins.domain.retry-button": {
 		"message": "Retry"
+	},
+	"app.skins.domain.search-library-placeholder": {
+		"message": "Search by name or uploader"
+	},
+	"app.skins.domain.search-placeholder": {
+		"message": "Search by name"
 	},
 	"app.skins.domain.tabs.capes": {
 		"message": "Capes"
@@ -8585,6 +8645,9 @@
 	"app.skins.domain.tabs.skins": {
 		"message": "Skins"
 	},
+	"app.skins.domain.tabs.uploads": {
+		"message": "My uploads"
+	},
 	"app.skins.domain.title": {
 		"message": "Domain wardrobe"
 	},
@@ -8594,29 +8657,53 @@
 	"app.skins.domain.upload-cape-button": {
 		"message": "Upload cape"
 	},
+	"app.skins.domain.upload.applied": {
+		"message": "Uploaded and put on. Rejoin the server to see it."
+	},
+	"app.skins.domain.upload.apply-label": {
+		"message": "Put it on {profile} right after uploading"
+	},
 	"app.skins.domain.upload.cape-failed": {
 		"message": "Failed to upload the cape: {message}"
 	},
-	"app.skins.domain.upload.cape-file-hint": {
-		"message": "Choose a PNG cape file"
+	"app.skins.domain.upload.cape-requirements": {
+		"message": "PNG Minecraft capes only, such as 64×32 pixels, up to 200 KB."
 	},
 	"app.skins.domain.upload.cape-success": {
 		"message": "Cape added to your domain wardrobe."
 	},
-	"app.skins.domain.upload.cape-title": {
-		"message": "Upload cape to domain"
+	"app.skins.domain.upload.choose-file": {
+		"message": "Click to choose a PNG file, or drop one here"
 	},
-	"app.skins.domain.upload.description": {
-		"message": "The skin is uploaded to {domain} and added to your wardrobe there. It is not equipped automatically."
+	"app.skins.domain.upload.dialog-description": {
+		"message": "Nothing is sent until you confirm. The file is then added to your wardrobe."
+	},
+	"app.skins.domain.upload.dialog-title": {
+		"message": "Upload to {domain}"
+	},
+	"app.skins.domain.upload.duplicate-library": {
+		"message": "The skin library already has this file as \"{name}\". You can add it without uploading."
+	},
+	"app.skins.domain.upload.duplicate-owned": {
+		"message": "The same file is already in your wardrobe as \"{name}\". Uploading it again replaces its name and settings."
 	},
 	"app.skins.domain.upload.failed": {
 		"message": "Failed to upload the skin: {message}"
 	},
-	"app.skins.domain.upload.file-hint": {
-		"message": "Choose a PNG skin file"
+	"app.skins.domain.upload.kind-cape": {
+		"message": "Cape"
+	},
+	"app.skins.domain.upload.kind-label": {
+		"message": "Type"
+	},
+	"app.skins.domain.upload.kind-skin": {
+		"message": "Skin"
 	},
 	"app.skins.domain.upload.model-classic": {
 		"message": "Classic"
+	},
+	"app.skins.domain.upload.model-detected": {
+		"message": "Detected from the file. Change it if the arms look wrong in the preview."
 	},
 	"app.skins.domain.upload.model-label": {
 		"message": "Arm style"
@@ -8627,17 +8714,107 @@
 	"app.skins.domain.upload.name-label": {
 		"message": "Name"
 	},
-	"app.skins.domain.upload.name-placeholder": {
-		"message": "Optional display name"
+	"app.skins.domain.upload.name-placeholder-required": {
+		"message": "Give it a name (up to 32 characters)"
 	},
-	"app.skins.domain.upload.proceed": {
-		"message": "Upload"
+	"app.skins.domain.upload.name-required": {
+		"message": "Enter a name."
+	},
+	"app.skins.domain.upload.no-file": {
+		"message": "Choose a PNG file first."
+	},
+	"app.skins.domain.upload.no-profile": {
+		"message": "Choose a character before uploading."
+	},
+	"app.skins.domain.upload.not-applied": {
+		"message": "It is in your wardrobe, but could not be put on: {message}"
+	},
+	"app.skins.domain.upload.not-cape": {
+		"message": "This is not a Minecraft cape: capes are usually 64×32 pixels, this image is {width}×{height}."
+	},
+	"app.skins.domain.upload.not-png": {
+		"message": "Wrong file format: only PNG images can be uploaded."
+	},
+	"app.skins.domain.upload.not-skin": {
+		"message": "This is not a Minecraft skin: skins are 64×64 or 64×32 pixels, this image is {width}×{height}."
+	},
+	"app.skins.domain.upload.pick-failed": {
+		"message": "Could not open the file picker: {message}"
+	},
+	"app.skins.domain.upload.preview-empty": {
+		"message": "The preview appears here once you choose a file."
+	},
+	"app.skins.domain.upload.proceed-apply": {
+		"message": "Upload and put on"
+	},
+	"app.skins.domain.upload.proceed-wardrobe": {
+		"message": "Upload to wardrobe"
+	},
+	"app.skins.domain.upload.publish-refused": {
+		"message": "The site stored this upload as private, so other players cannot find it."
+	},
+	"app.skins.domain.upload.read-failed": {
+		"message": "Could not read the file: {message}"
+	},
+	"app.skins.domain.upload.replace-file": {
+		"message": "{filename} (click to replace)"
+	},
+	"app.skins.domain.upload.skin-requirements": {
+		"message": "PNG Minecraft skins only, 64×64 or 64×32 pixels, up to 200 KB."
 	},
 	"app.skins.domain.upload.success": {
 		"message": "Skin added to your domain wardrobe."
 	},
-	"app.skins.domain.upload.title": {
-		"message": "Upload skin to domain"
+	"app.skins.domain.upload.too-large": {
+		"message": "The file is too large ({size} KB). The limit is 200 KB."
+	},
+	"app.skins.domain.uploads.delete-description": {
+		"message": "It is deleted from the skin library, your wardrobe and your characters, and cannot be restored. If other players use it, it is only taken out of the library and they keep it."
+	},
+	"app.skins.domain.uploads.delete-failed": {
+		"message": "Failed to delete: {message}"
+	},
+	"app.skins.domain.uploads.delete-title": {
+		"message": "Delete \"{name}\"?"
+	},
+	"app.skins.domain.uploads.deleted": {
+		"message": "Upload deleted."
+	},
+	"app.skins.domain.uploads.details": {
+		"message": "{kind, select, cape {Cape} slim {Slim skin} other {Classic skin}} · {uses, plural, =0 {not worn by anyone} one {worn by # character} other {worn by # characters}}"
+	},
+	"app.skins.domain.uploads.edit-title": {
+		"message": "Edit upload"
+	},
+	"app.skins.domain.uploads.empty": {
+		"message": "You have not uploaded anything yet."
+	},
+	"app.skins.domain.uploads.save-failed": {
+		"message": "Failed to save: {message}"
+	},
+	"app.skins.domain.uploads.saved": {
+		"message": "Upload updated."
+	},
+	"app.skins.domain.uploads.unpublished": {
+		"message": "Other players still use it, so it was taken out of the library and your wardrobe instead."
+	},
+	"app.skins.domain.visibility.label": {
+		"message": "Who can find it"
+	},
+	"app.skins.domain.visibility.private": {
+		"message": "Private"
+	},
+	"app.skins.domain.visibility.private-hint": {
+		"message": "Only you can find and use it in the skin library. Other players still see it in game while you wear it."
+	},
+	"app.skins.domain.visibility.public": {
+		"message": "Public"
+	},
+	"app.skins.domain.visibility.public-hint": {
+		"message": "Other players can see it in the skin library, add it to their wardrobe and wear it."
+	},
+	"app.skins.domain.visibility.unavailable": {
+		"message": "This domain does not support public skins yet, so it is saved as private."
 	},
 	"app.skins.dropped-file-error.text": {
 		"message": "Failed to read the dropped file."

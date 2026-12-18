@@ -199,21 +199,22 @@ const messages = defineMessages({
 	},
 	domainLibraryTitle: {
 		id: 'app.skins.domain-library.title',
-		defaultMessage: '{domain}皮肤库',
+		defaultMessage: '{domain} skin library',
 	},
 	domainLibraryIntro: {
 		id: 'app.skins.domain-library.intro',
 		defaultMessage:
-			'这里是{domain}自己的皮肤库。你上传或收藏的皮肤保存在你的{domain}账号里，换上后进服，其他玩家看到的就是这套皮肤。',
+			"This is {domain}'s own skin library. Skins you upload or add are kept in your {domain} account. Put one on and rejoin the server, and other players see it on you.",
 	},
 	domainLibraryShared: {
 		id: 'app.skins.domain-library.shared',
-		defaultMessage: '「皮肤库」里是玩家公开分享的皮肤，任何人都可以免费添加到自己的衣柜使用。',
+		defaultMessage:
+			'Uploads are private unless you choose Public. Public skins and capes can be seen and used by every player.',
 	},
 	domainLibraryUpload: {
 		id: 'app.skins.domain-library.upload',
 		defaultMessage:
-			'上传仅支持 PNG 格式的 Minecraft 皮肤（64×64 或 64×32 像素），文件不超过 200 KB。',
+			'Uploads must be PNG Minecraft skins (64×64 or 64×32 pixels) or capes (such as 64×32 pixels), up to 200 KB.',
 	},
 	thirdPartyManagementTitle: {
 		id: 'app.skins.third-party-account.title',

@@ -28,9 +28,7 @@ export function hasDomainPermission(
 	if (!permissions || permissions.length === 0) return false
 	return permissions.some((permission) => {
 		if (permission === '*' || permission === required) return true
-		return (
-			permission.endsWith(':*') && required.startsWith(permission.slice(0, -1))
-		)
+		return permission.endsWith(':*') && required.startsWith(permission.slice(0, -1))
 	})
 }
 
@@ -42,10 +40,7 @@ export function hasDomainPermission(
  */
 export function domainYggdrasilRoots(origin: string): string[] {
 	const base = origin.replace(/\/+$/, '')
-	return [
-		`${base}/api/plugins/authlib-injector`,
-		`${base}/api/plugins/yggc/api/yggdrasil`,
-	]
+	return [`${base}/api/plugins/authlib-injector`, `${base}/api/plugins/yggc/api/yggdrasil`]
 }
 
 /**
@@ -553,12 +548,15 @@ export interface YmclClosetSkin {
 	variant?: string | null
 	url: string
 	hash?: string | null
+	/** Absent when the domain cannot say whether the texture is public. */
+	public?: boolean | null
 }
 
 export interface YmclClosetCape {
 	id: string
 	name?: string | null
 	url: string
+	hash?: string | null
 }
 
 export interface YmclEquippedState {
@@ -589,6 +587,42 @@ export interface YmclLibraryEntry {
 	entry_type?: string | null
 	variant?: string | null
 	url: string
+	public?: boolean | null
+	uploader?: string | null
+	uses?: number | null
+	mine?: boolean | null
+}
+
+export interface YmclLibraryQuery {
+	q?: string
+	kind?: 'skin' | 'cape'
+	sort?: 'new' | 'hot'
+}
+
+/** Optional wardrobe functions the domain's adapter supports. */
+export interface YmclSkinFeatures {
+	visibility: boolean
+	uploads: boolean
+	library_search: boolean
+	public_upload: boolean
+}
+
+/** A texture the signed-in player uploaded. */
+export interface YmclUploadedTexture {
+	hash: string
+	name?: string | null
+	/** skin | cape */
+	entry_type?: string | null
+	variant?: string | null
+	url: string
+	public: boolean
+	uses: number
+	uploaded_at?: number | null
+}
+
+export interface YmclTextureDeletion {
+	deleted: boolean
+	unpublished: boolean
 }
 
 export interface YmclLibraryPage {
@@ -708,9 +742,15 @@ export const ymcl = {
 	fetchOriginCatalog: (origin: string) =>
 		invoke<InteropSiteDocument>('plugin:ymcl|ymcl_interop_origin_catalog', { origin }),
 	interopPackDownloadByOrigin: (origin: string, entryId: string) =>
-		invoke<InteropArtifactDownload>('plugin:ymcl|ymcl_interop_pack_download_origin', { origin, entryId }),
+		invoke<InteropArtifactDownload>('plugin:ymcl|ymcl_interop_pack_download_origin', {
+			origin,
+			entryId,
+		}),
 	interopPackDownload: (domainId: string, entryId: string) =>
-		invoke<InteropArtifactDownload>('plugin:ymcl|ymcl_interop_pack_download', { domainId, entryId }),
+		invoke<InteropArtifactDownload>('plugin:ymcl|ymcl_interop_pack_download', {
+			domainId,
+			entryId,
+		}),
 	session: (domainId: string) =>
 		invoke<YmclStoredSession | null>('plugin:ymcl|ymcl_session_get', { domainId }),
 	passwordLogin: (domainId: string, username: string, password: string) =>
@@ -719,7 +759,13 @@ export const ymcl = {
 			username,
 			password,
 		}),
-	register: (domainId: string, username: string, email: string, password: string, nickname?: string) =>
+	register: (
+		domainId: string,
+		username: string,
+		email: string,
+		password: string,
+		nickname?: string,
+	) =>
 		invoke<void>('plugin:ymcl|ymcl_auth_register', {
 			domainId,
 			username,
@@ -738,8 +784,7 @@ export const ymcl = {
 	yggProfiles: (domainId: string) =>
 		invoke<YmclYggProfile[]>('plugin:ymcl|ymcl_ygg_profiles', { domainId }),
 	/** Backend-resolved Yggdrasil root (authlib-injector or yggc shape). */
-	yggRoot: (domainId: string) =>
-		invoke<string | null>('plugin:ymcl|ymcl_ygg_root', { domainId }),
+	yggRoot: (domainId: string) => invoke<string | null>('plugin:ymcl|ymcl_ygg_root', { domainId }),
 	externalProviders: (domainId: string) =>
 		invoke<YmclExternalProvider[]>('plugin:ymcl|ymcl_auth_external_providers', { domainId }),
 	externalBegin: (domainId: string, provider: string, loginType?: string) =>
@@ -788,7 +833,8 @@ export const ymcl = {
 		dataUrl: string,
 		model: 'classic' | 'slim',
 		filename: string,
-		name?: string,
+		name: string,
+		isPublic: boolean,
 	) =>
 		invoke<YmclSkinUploadResult>('plugin:ymcl|ymcl_skin_upload', {
 			domainId,
@@ -796,15 +842,24 @@ export const ymcl = {
 			data: dataUrl,
 			model,
 			filename,
-			name: name ?? null,
+			name,
+			public: isPublic,
 		}),
-	capeUpload: (domainId: string, profileId: string, dataUrl: string, filename: string, name?: string) =>
+	capeUpload: (
+		domainId: string,
+		profileId: string,
+		dataUrl: string,
+		filename: string,
+		name: string,
+		isPublic: boolean,
+	) =>
 		invoke<YmclCapeUploadResult>('plugin:ymcl|ymcl_cape_upload', {
 			domainId,
 			profileId,
 			data: dataUrl,
 			filename,
-			name: name ?? null,
+			name,
+			public: isPublic,
 		}),
 	skinDelete: (domainId: string, profileId: string, skinId: string) =>
 		invoke<void>('plugin:ymcl|ymcl_skin_delete', { domainId, profileId, skinId }),
@@ -814,10 +869,28 @@ export const ymcl = {
 		kind: 'skins' | 'capes',
 		itemId: string,
 		name: string,
-	) =>
-		invoke<void>('plugin:ymcl|ymcl_skin_rename', { domainId, profileId, kind, itemId, name }),
-	skinLibrary: (domainId: string, page: number, limit = 24) =>
-		invoke<YmclLibraryPage>('plugin:ymcl|ymcl_skin_library', { domainId, page, limit }),
+	) => invoke<void>('plugin:ymcl|ymcl_skin_rename', { domainId, profileId, kind, itemId, name }),
+	skinLibrary: (domainId: string, page: number, limit = 24, query?: YmclLibraryQuery) =>
+		invoke<YmclLibraryPage>('plugin:ymcl|ymcl_skin_library', {
+			domainId,
+			page,
+			limit,
+			query: query ?? null,
+		}),
+	skinFeatures: (domainId: string) =>
+		invoke<YmclSkinFeatures>('plugin:ymcl|ymcl_skin_features', { domainId }),
+	skinUploads: (domainId: string) =>
+		invoke<YmclUploadedTexture[]>('plugin:ymcl|ymcl_skin_uploads', { domainId }),
+	skinUploadUpdate: (domainId: string, hash: string, name: string, isPublic: boolean) =>
+		invoke<YmclUploadedTexture>('plugin:ymcl|ymcl_skin_upload_update', {
+			domainId,
+			hash,
+			name,
+			public: isPublic,
+		}),
+	skinUploadDelete: (domainId: string, hash: string) =>
+		invoke<YmclTextureDeletion>('plugin:ymcl|ymcl_skin_upload_delete', { domainId, hash }),
+	skinTextureHash: (data: string) => invoke<string>('plugin:ymcl|ymcl_skin_texture_hash', { data }),
 	skinCollect: (domainId: string, profileId: string, hash: string, name?: string) =>
 		invoke<YmclSkinUploadResult>('plugin:ymcl|ymcl_skin_collect', {
 			domainId,

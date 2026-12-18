@@ -1,7 +1,17 @@
 <script setup lang="ts">
-import { CheckIcon, EditIcon, PlusIcon, SpinnerIcon, TrashIcon } from '@modrinth/assets'
+import {
+	CheckIcon,
+	EditIcon,
+	GlobeIcon,
+	LockIcon,
+	PlusIcon,
+	SearchIcon,
+	SpinnerIcon,
+	TrashIcon,
+} from '@modrinth/assets'
 import {
 	ButtonStyled,
+	Chips,
 	Combobox,
 	commonMessages,
 	ConfirmModal,
@@ -9,30 +19,35 @@ import {
 	injectNotificationManager,
 	NavTabs,
 	NewModal,
+	StyledInput,
 	useVIntl,
 } from '@modrinth/ui'
 import SkinPreviewRenderer from '@modrinth/ui/src/components/skin/SkinPreviewRenderer.vue'
-import { open } from '@tauri-apps/plugin-dialog'
-import { computedAsync } from '@vueuse/core'
+import { computedAsync, watchDebounced } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 
+import DomainCapeThumb from '@/components/ymcl/DomainCapeThumb.vue'
+import DomainTextureUploadModal, {
+	type TextureUploadResult,
+} from '@/components/ymcl/DomainTextureUploadModal.vue'
+import DomainTextureUploads from '@/components/ymcl/DomainTextureUploads.vue'
+import {
+	appendLibraryPage,
+	filterByName,
+	filterLibrary,
+	isCapeEntry,
+	NO_SKIN_FEATURES,
+	outfitWith,
+	type TextureKind,
+} from '@/helpers/domain-wardrobe'
 import { skinBlobUrlMap } from '@/helpers/rendering/batch-skin-renderer'
 import { generateSkinPreviews } from '@/helpers/rendering/skin-preview-renderer'
 import {
 	bytesToBase64,
-	checkTextureUpload,
-	defaultTextureName,
 	MAX_TEXTURE_NAME_LENGTH,
 	normalizeTextureName,
-	type TextureUploadProblem,
 } from '@/helpers/skin-upload-validation'
-import {
-	determineModelType,
-	get_dragged_skin_data,
-	normalize_skin_texture,
-	type Skin,
-	type SkinModel,
-} from '@/helpers/skins'
+import { normalize_skin_texture, type Skin, type SkinModel } from '@/helpers/skins'
 import {
 	ymcl,
 	type YmclCloset,
@@ -40,7 +55,9 @@ import {
 	type YmclClosetSkin,
 	ymclErrorMessage,
 	type YmclLibraryEntry,
+	type YmclLibraryQuery,
 	type YmclSkinProfile,
+	type YmclUploadedTexture,
 } from '@/helpers/ymcl'
 
 const props = defineProps<{
@@ -98,8 +115,8 @@ const messages = defineMessages({
 		defaultMessage: 'Add to wardrobe',
 	},
 	collectedNotice: {
-		id: 'app.skins.domain.collected-notice',
-		defaultMessage: 'Added to your wardrobe.',
+		id: 'app.skins.domain.collected-select-notice',
+		defaultMessage: 'Added to your wardrobe. Apply it to put it on.',
 	},
 	loadMoreButton: {
 		id: 'app.skins.domain.load-more-button',
@@ -121,10 +138,6 @@ const messages = defineMessages({
 		id: 'app.skins.domain.empty-skins',
 		defaultMessage: 'No skins in this domain wardrobe yet. Upload one or pick from the library.',
 	},
-	emptyCapes: {
-		id: 'app.skins.domain.empty-capes',
-		defaultMessage: 'This domain does not offer any capes yet.',
-	},
 	emptyCapesWithUpload: {
 		id: 'app.skins.domain.empty-capes-upload',
 		defaultMessage: 'No capes in this wardrobe yet. Upload one or pick from the library.',
@@ -137,78 +150,33 @@ const messages = defineMessages({
 		id: 'app.skins.domain.retry-button',
 		defaultMessage: 'Retry',
 	},
-	uploadTitle: {
-		id: 'app.skins.domain.upload.title',
-		defaultMessage: 'Upload skin to domain',
-	},
-	uploadCapeTitle: {
-		id: 'app.skins.domain.upload.cape-title',
-		defaultMessage: 'Upload cape to domain',
-	},
-	uploadDescription: {
-		id: 'app.skins.domain.upload.description',
-		defaultMessage:
-			'The skin is uploaded to {domain} and added to your wardrobe there. It is not equipped automatically.',
-	},
-	nameLabel: {
-		id: 'app.skins.domain.upload.name-label',
-		defaultMessage: 'Name',
-	},
 	namePlaceholder: {
 		id: 'app.skins.domain.upload.name-placeholder-required',
-		defaultMessage: '给它起个名字（最多 32 个字）',
+		defaultMessage: 'Give it a name (up to 32 characters)',
 	},
 	nameRequired: {
 		id: 'app.skins.domain.upload.name-required',
-		defaultMessage: '请填写名称。',
+		defaultMessage: 'Enter a name.',
 	},
 	renameAction: {
 		id: 'app.skins.domain.rename.action',
-		defaultMessage: '重命名',
+		defaultMessage: 'Rename',
 	},
 	renameTitle: {
 		id: 'app.skins.domain.rename.title',
-		defaultMessage: '重命名',
+		defaultMessage: 'Rename',
 	},
 	renameSave: {
 		id: 'app.skins.domain.rename.save',
-		defaultMessage: '保存',
+		defaultMessage: 'Save',
 	},
 	renameSuccess: {
 		id: 'app.skins.domain.rename.success',
-		defaultMessage: '已重命名',
+		defaultMessage: 'Renamed.',
 	},
 	renameFailed: {
 		id: 'app.skins.domain.rename.failed',
-		defaultMessage: '重命名失败：{message}',
-	},
-	modelLabel: {
-		id: 'app.skins.domain.upload.model-label',
-		defaultMessage: 'Arm style',
-	},
-	modelClassic: {
-		id: 'app.skins.domain.upload.model-classic',
-		defaultMessage: 'Classic',
-	},
-	modelSlim: {
-		id: 'app.skins.domain.upload.model-slim',
-		defaultMessage: 'Slim',
-	},
-	uploadProceed: {
-		id: 'app.skins.domain.upload.proceed',
-		defaultMessage: 'Upload',
-	},
-	fileInputHint: {
-		id: 'app.skins.domain.upload.file-hint',
-		defaultMessage: 'Choose a PNG skin file',
-	},
-	uploadFailed: {
-		id: 'app.skins.domain.upload.failed',
-		defaultMessage: 'Failed to upload the skin: {message}',
-	},
-	uploadCapeFailed: {
-		id: 'app.skins.domain.upload.cape-failed',
-		defaultMessage: 'Failed to upload the cape: {message}',
+		defaultMessage: 'Failed to rename: {message}',
 	},
 	uploadSuccess: {
 		id: 'app.skins.domain.upload.success',
@@ -218,63 +186,90 @@ const messages = defineMessages({
 		id: 'app.skins.domain.upload.cape-success',
 		defaultMessage: 'Cape added to your domain wardrobe.',
 	},
-	fileCapeHint: {
-		id: 'app.skins.domain.upload.cape-file-hint',
-		defaultMessage: 'Choose a PNG cape file',
-	},
-	skinRequirements: {
-		id: 'app.skins.domain.upload.skin-requirements',
-		defaultMessage: '仅支持 PNG 格式的 Minecraft 皮肤（64×64 或 64×32 像素），文件不超过 200 KB。',
-	},
-	capeRequirements: {
-		id: 'app.skins.domain.upload.cape-requirements',
-		defaultMessage: '仅支持 PNG 格式的 Minecraft 披风（如 64×32 像素），文件不超过 200 KB。',
-	},
-	notPng: {
-		id: 'app.skins.domain.upload.not-png',
-		defaultMessage: '文件格式不对：只能上传 PNG 图片。',
-	},
-	tooLarge: {
-		id: 'app.skins.domain.upload.too-large',
-		defaultMessage: '文件太大（{size} KB）：皮肤文件不能超过 200 KB。',
-	},
-	notSkin: {
-		id: 'app.skins.domain.upload.not-skin',
-		defaultMessage:
-			'这张图片不是 Minecraft 皮肤：皮肤必须是 64×64 或 64×32 像素，这张是 {width}×{height}。',
-	},
-	notCape: {
-		id: 'app.skins.domain.upload.not-cape',
-		defaultMessage: '这张图片不是 Minecraft 披风：披风通常是 64×32 像素，这张是 {width}×{height}。',
-	},
-	fileReadFailed: {
-		id: 'app.skins.domain.upload.read-failed',
-		defaultMessage: '无法读取所选文件：{message}',
-	},
-	pickFailed: {
-		id: 'app.skins.domain.upload.pick-failed',
-		defaultMessage: '无法打开文件选择窗口：{message}',
-	},
-	noProfile: {
-		id: 'app.skins.domain.upload.no-profile',
-		defaultMessage: '请先选择一个角色，再上传皮肤或披风。',
-	},
-	noFile: {
-		id: 'app.skins.domain.upload.no-file',
-		defaultMessage: '请先点击上方区域选择一张 PNG 图片。',
-	},
 	deleteTitle: {
-		id: 'app.skins.domain.delete.title',
-		defaultMessage: 'Delete this skin from the domain?',
+		id: 'app.skins.domain.remove.title',
+		defaultMessage: 'Remove "{name}" from your wardrobe?',
 	},
 	deleteDescription: {
-		id: 'app.skins.domain.delete.description',
+		id: 'app.skins.domain.remove.description',
 		defaultMessage:
-			'The skin is removed from your wardrobe on {domain}. If it is currently equipped, it is taken off as well.',
+			'It only leaves your wardrobe on {domain}. Characters already wearing it keep it.',
 	},
 	deleteFailed: {
-		id: 'app.skins.domain.delete.failed',
-		defaultMessage: 'Failed to delete the skin: {message}',
+		id: 'app.skins.domain.remove.failed',
+		defaultMessage: 'Failed to remove it: {message}',
+	},
+	removeAction: {
+		id: 'app.skins.domain.remove.action',
+		defaultMessage: 'Remove from wardrobe',
+	},
+	uploadsTab: {
+		id: 'app.skins.domain.tabs.uploads',
+		defaultMessage: 'My uploads',
+	},
+	searchPlaceholder: {
+		id: 'app.skins.domain.search-placeholder',
+		defaultMessage: 'Search by name',
+	},
+	searchLibraryPlaceholder: {
+		id: 'app.skins.domain.search-library-placeholder',
+		defaultMessage: 'Search by name or uploader',
+	},
+	noResults: {
+		id: 'app.skins.domain.no-results',
+		defaultMessage: 'Nothing matches your search.',
+	},
+	kindFilter: {
+		id: 'app.skins.domain.library.kind-filter',
+		defaultMessage: 'Type',
+	},
+	kindAll: {
+		id: 'app.skins.domain.library.kind-all',
+		defaultMessage: 'All',
+	},
+	sortLabel: {
+		id: 'app.skins.domain.library.sort-label',
+		defaultMessage: 'Sort by',
+	},
+	sortNew: {
+		id: 'app.skins.domain.library.sort-new',
+		defaultMessage: 'Newest',
+	},
+	sortHot: {
+		id: 'app.skins.domain.library.sort-hot',
+		defaultMessage: 'Most worn',
+	},
+	mine: {
+		id: 'app.skins.domain.library.mine',
+		defaultMessage: 'Uploaded by you',
+	},
+	uploader: {
+		id: 'app.skins.domain.library.uploader',
+		defaultMessage: 'By {name}',
+	},
+	uses: {
+		id: 'app.skins.domain.library.uses',
+		defaultMessage: '{count, plural, one {# wearing it} other {# wearing it}}',
+	},
+	publicBadge: {
+		id: 'app.skins.domain.visibility.public',
+		defaultMessage: 'Public',
+	},
+	privateBadge: {
+		id: 'app.skins.domain.visibility.private',
+		defaultMessage: 'Private',
+	},
+	uploadApplied: {
+		id: 'app.skins.domain.upload.applied',
+		defaultMessage: 'Uploaded and put on. Rejoin the server to see it.',
+	},
+	uploadNotApplied: {
+		id: 'app.skins.domain.upload.not-applied',
+		defaultMessage: 'It is in your wardrobe, but could not be put on: {message}',
+	},
+	publishRefused: {
+		id: 'app.skins.domain.upload.publish-refused',
+		defaultMessage: 'The site stored this upload as private, so other players cannot find it.',
 	},
 	equipFailed: {
 		id: 'app.skins.domain.equip-failed',
@@ -282,7 +277,11 @@ const messages = defineMessages({
 	},
 })
 
-type TabKey = 'skins' | 'capes' | 'library'
+type TabKey = 'skins' | 'capes' | 'library' | 'uploads'
+type LibrarySort = 'new' | 'hot'
+
+/** Pages one search may load from a domain that cannot search by itself. */
+const MAX_SEARCH_PAGES = 20
 
 const closet = ref<YmclCloset | null>(null)
 const profiles = ref<YmclSkinProfile[]>([])
@@ -306,26 +305,28 @@ const libraryHasMore = ref(false)
 const libraryLoading = ref(false)
 const libraryLoaded = ref(false)
 const collectingId = ref<string | null>(null)
+const searchQuery = ref('')
+const libraryKind = ref<TextureKind | 'all'>('all')
+const librarySort = ref<LibrarySort>('new')
+/** A library entry shown in the large preview without being in the wardrobe. */
+const libraryPreview = ref<YmclLibraryEntry | null>(null)
+/** Supersedes a running library load when the filters change. */
+let libraryRequest = 0
+let loadedLibraryQuery = ''
 
-const uploadModal = useTemplateRef<InstanceType<typeof NewModal>>('uploadModal')
+const features = ref(NO_SKIN_FEATURES)
+const uploads = ref<YmclUploadedTexture[]>([])
+const uploadsLoading = ref(false)
+
+const uploadModal = useTemplateRef<InstanceType<typeof DomainTextureUploadModal>>('uploadModal')
 const deleteModal = useTemplateRef<InstanceType<typeof ConfirmModal>>('deleteModal')
 
-const uploadName = ref('')
-const uploadModel = ref<'classic' | 'slim'>('classic')
-const uploadKind = ref<'skin' | 'cape'>('skin')
-const uploadDataUrl = ref<string | null>(null)
-const uploadFilename = ref('skin.png')
-const uploading = ref(false)
-const uploadError = ref<string | null>(null)
-const uploadModalOpen = ref(false)
-/** The last suggested name, replaced on the next pick unless the user edited it. */
-let suggestedUploadName = ''
 const renameModal = useTemplateRef<InstanceType<typeof NewModal>>('renameModal')
 const renameTarget = ref<{ kind: 'skins' | 'capes'; id: string } | null>(null)
 const renameValue = ref('')
 const renameError = ref<string | null>(null)
 const renaming = ref(false)
-const skinToDelete = ref<YmclClosetSkin | null>(null)
+const itemToDelete = ref<{ id: string; name: string } | null>(null)
 
 const activeProfile = computed(
 	() => profiles.value.find((profile) => profile.id === activeProfileId.value) ?? null,
@@ -355,26 +356,51 @@ const hasPendingChange = computed(
 		(selectedCape.value?.id ?? null) !== (equipped.value?.cape_id ?? null),
 )
 
-const previewTexture = computedAsync(async () => {
-	const skin = selectedSkin.value
-	if (!skin) return ''
+const visibleSkins = computed(() => filterByName(closet.value?.skins ?? [], searchQuery.value))
+const visibleCapes = computed(() => filterByName(closet.value?.capes ?? [], searchQuery.value))
+const visibleLibrary = computed(() =>
+	features.value.library_search
+		? libraryItems.value
+		: filterLibrary(libraryItems.value, searchQuery.value, libraryKind.value),
+)
+const isLibraryFiltered = computed(
+	() => searchQuery.value.trim() !== '' || libraryKind.value !== 'all',
+)
+/** Visibility of the player's own uploads, by texture hash. */
+const uploadVisibility = computed(
+	() => new Map(uploads.value.map((upload) => [upload.hash, upload.public])),
+)
+
+async function skinTextureOrEmpty(url: string | undefined): Promise<string> {
+	if (!url) return ''
 	try {
-		return await toDataUrl(skin.url)
+		return await toDataUrl(url)
 	} catch {
 		return ''
 	}
+}
+
+const wornSkinTexture = computedAsync(() => skinTextureOrEmpty(equipped.value?.skin?.url), '')
+const wornCapeTexture = computed(() => capeDataUrls.value.get(equipped.value?.cape_id ?? ''))
+
+const previewTexture = computedAsync(() => {
+	const entry = libraryPreview.value
+	return skinTextureOrEmpty(entry && !isCapeEntry(entry) ? entry.url : selectedSkin.value?.url)
+}, '')
+
+const previewCape = computed(() => {
+	const entry = libraryPreview.value
+	const id = entry && isCapeEntry(entry) ? entry.id : selectedCape.value?.id
+	return id ? capeDataUrls.value.get(id) : undefined
 })
 
-const previewCape = computedAsync(async () => {
-	const cape = selectedCape.value
-	if (!cape) return undefined
-	return capeDataUrls.value.get(cape.id)
-})
+function knownVariant(variant: string | null | undefined): 'SLIM' | 'CLASSIC' | undefined {
+	return variant === 'SLIM' || variant === 'CLASSIC' ? variant : undefined
+}
 
 const previewVariant = computed(() => {
-	const variant = selectedSkin.value?.variant
-	if (variant === 'SLIM' || variant === 'CLASSIC') return variant
-	return undefined
+	const entry = libraryPreview.value
+	return knownVariant(entry && !isCapeEntry(entry) ? entry.variant : selectedSkin.value?.variant)
 })
 
 async function toDataUrl(url: string): Promise<string> {
@@ -382,16 +408,15 @@ async function toDataUrl(url: string): Promise<string> {
 	return `data:image/png;base64,${bytesToBase64(bytes)}`
 }
 
-/** Bakes proper 3D previews through the same shared WebGL pipeline the local
- * skin page uses (correct models, capes and shading — the hand-rolled 2D
- * composite it replaces rendered legacy textures wrong). */
-async function buildPreviews(
-	wardrobe: Pick<YmclCloset, 'skins' | 'capes'>,
-	library: YmclLibraryEntry[],
-) {
+/**
+ * Bakes proper 3D previews through the shared WebGL pipeline the local skin
+ * page uses. A newer run cancels the previous one, so every run covers the
+ * wardrobe, the loaded library and the uploads; finished previews are cached.
+ */
+async function buildPreviews() {
 	const mapped: { key: string; skin: Skin }[] = []
 
-	const mapSkin = (id: string, entry: YmclClosetSkin | YmclLibraryEntry) => {
+	const mapSkin = (id: string, entry: YmclClosetSkin | YmclLibraryEntry | YmclUploadedTexture) => {
 		const variant: SkinModel =
 			entry.variant === 'SLIM' || entry.variant === 'CLASSIC' ? entry.variant : 'UNKNOWN'
 		const textureKey = `ymcl:${id}`
@@ -409,8 +434,9 @@ async function buildPreviews(
 		})
 	}
 
-	for (const skin of wardrobe.skins) mapSkin(skin.id, skin)
-	for (const entry of library) if (entry.entry_type !== 'cape') mapSkin(entry.id, entry)
+	for (const skin of closet.value?.skins ?? []) mapSkin(skin.id, skin)
+	for (const entry of libraryItems.value) if (!isCapeEntry(entry)) mapSkin(entry.id, entry)
+	for (const upload of uploads.value) if (!isCapeEntry(upload)) mapSkin(upload.hash, upload)
 
 	if (mapped.length > 0) {
 		await generateSkinPreviews(
@@ -419,7 +445,7 @@ async function buildPreviews(
 		)
 	}
 
-	const previews = new Map<string, string>()
+	const previews = new Map(skinPreviews.value)
 	for (const entry of mapped) {
 		const baked = skinBlobUrlMap.get(entry.key)
 		if (baked) previews.set(entry.key.slice('ymcl:'.length).split('+')[0], baked.forwards)
@@ -427,17 +453,20 @@ async function buildPreviews(
 	skinPreviews.value = previews
 }
 
-async function loadCapeTextures(wardrobe: YmclCloset) {
-	const capes = new Map(capeDataUrls.value)
-	for (const cape of wardrobe.capes) {
-		if (capes.has(cape.id)) continue
-		try {
-			capes.set(cape.id, await ymcl.skinTexture(cape.url))
-		} catch {
-			// Cape thumbnail missing; the modal preview falls back to nothing.
-		}
-	}
-	capeDataUrls.value = capes
+async function loadCapeTextures(entries: { id: string; url: string }[]) {
+	const loaded = await Promise.all(
+		entries
+			.filter((entry) => !capeDataUrls.value.has(entry.id))
+			.map(async (entry) => {
+				try {
+					return [entry.id, await ymcl.skinTexture(entry.url)] as const
+				} catch {
+					// Cape thumbnail missing; the card stays empty.
+					return null
+				}
+			}),
+	)
+	capeDataUrls.value = new Map([...capeDataUrls.value, ...loaded.filter((entry) => entry !== null)])
 }
 
 async function load() {
@@ -456,8 +485,8 @@ async function load() {
 		closet.value = wardrobe
 		selectedSkinId.value = wardrobe.equipped?.skin?.id ?? null
 		selectedCapeId.value = wardrobe.equipped?.cape_id ?? null
-		void buildPreviews(wardrobe, libraryItems.value)
-		void loadCapeTextures(wardrobe)
+		void buildPreviews()
+		void loadCapeTextures(wardrobe.capes)
 	} catch (error) {
 		loadError.value = ymclErrorMessage(error)
 	} finally {
@@ -476,10 +505,12 @@ function switchProfile(profileId: string) {
 }
 
 function selectSkin(skin: YmclClosetSkin) {
+	libraryPreview.value = null
 	selectedSkinId.value = skin.id
 }
 
 function selectCape(cape: YmclClosetCape | null) {
+	libraryPreview.value = null
 	selectedCapeId.value = cape?.id ?? null
 }
 
@@ -512,57 +543,113 @@ async function applySelection() {
 	}
 }
 
+function serverLibraryQuery(): YmclLibraryQuery | undefined {
+	if (!features.value.library_search) return undefined
+	return {
+		q: searchQuery.value.trim(),
+		kind: libraryKind.value === 'all' ? undefined : libraryKind.value,
+		sort: librarySort.value,
+	}
+}
+
 async function loadLibrary(reset = false) {
-	if (libraryLoading.value) return
+	if (libraryLoading.value && !reset) return
+	const request = ++libraryRequest
 	if (reset) {
 		libraryPage.value = 0
 		libraryHasMore.value = false
 	}
 	libraryLoading.value = true
+	const query = serverLibraryQuery()
 	try {
-		const page = libraryPage.value + 1
-		const result = await ymcl.skinLibrary(props.domainId, page, 24)
-		libraryItems.value = reset ? result.items : [...libraryItems.value, ...result.items]
-		libraryPage.value = page
-		libraryHasMore.value = result.has_more
-		libraryLoaded.value = true
-		// 披风条目直接取原始纹理做缩略图（皮肤条目走 WebGL 烘焙）。
-		const capes = new Map(capeDataUrls.value)
-		for (const entry of result.items) {
-			if (entry.entry_type !== 'cape' || capes.has(entry.id)) continue
-			try {
-				capes.set(entry.id, await ymcl.skinTexture(entry.url))
-			} catch {
-				// 缩略图缺失时留空。
-			}
-		}
-		capeDataUrls.value = capes
-		void buildPreviews(closet.value ?? { skins: [], capes: [] }, result.items)
+		let pagesLeft = MAX_SEARCH_PAGES
+		do {
+			const page = libraryPage.value + 1
+			const result = await ymcl.skinLibrary(props.domainId, page, 24, query)
+			if (request !== libraryRequest) return
+			libraryItems.value =
+				page === 1 ? result.items : appendLibraryPage(libraryItems.value, result.items)
+			libraryPage.value = page
+			libraryHasMore.value = result.has_more
+			libraryLoaded.value = true
+			loadedLibraryQuery = JSON.stringify(query)
+			void loadCapeTextures(result.items.filter(isCapeEntry))
+			void buildPreviews()
+			pagesLeft--
+		} while (!query && isLibraryFiltered.value && libraryHasMore.value && pagesLeft > 0)
 	} catch (error) {
+		if (request !== libraryRequest) return
 		addNotification({
 			type: 'error',
 			title: formatMessage(messages.title),
 			text: ymclErrorMessage(error),
 		})
 	} finally {
-		libraryLoading.value = false
+		if (request === libraryRequest) libraryLoading.value = false
 	}
+}
+
+/** Applies the library filters: the site searches when it can, otherwise the remaining pages load. */
+function refreshLibrary() {
+	if (activeTab.value !== 'library') return
+	if (!libraryLoaded.value || JSON.stringify(serverLibraryQuery()) !== loadedLibraryQuery) {
+		void loadLibrary(true)
+	} else if (!features.value.library_search && isLibraryFiltered.value && libraryHasMore.value) {
+		void loadLibrary()
+	}
+}
+
+watchDebounced([searchQuery, libraryKind, librarySort], refreshLibrary, { debounce: 400 })
+
+async function loadUploads() {
+	if (!features.value.uploads) return
+	uploadsLoading.value = true
+	try {
+		const items = await ymcl.skinUploads(props.domainId)
+		uploads.value = items
+		void loadCapeTextures(items.filter(isCapeEntry).map(({ hash, url }) => ({ id: hash, url })))
+		void buildPreviews()
+	} catch (error) {
+		addNotification({
+			type: 'error',
+			title: formatMessage(messages.uploadsTab),
+			text: ymclErrorMessage(error),
+		})
+	} finally {
+		uploadsLoading.value = false
+	}
+}
+
+async function loadFeatures() {
+	try {
+		features.value = await ymcl.skinFeatures(props.domainId)
+	} catch (error) {
+		console.warn('Failed to read the wardrobe functions of this domain', error)
+	}
+	await loadUploads()
+}
+
+/** Opens the wardrobe tab that holds an item and selects it, ready to be applied. */
+function revealItem(kind: TextureKind, itemId: string) {
+	switchTab(kind === 'cape' ? 'capes' : 'skins')
+	searchQuery.value = ''
+	if (kind === 'cape') selectedCapeId.value = itemId
+	else selectedSkinId.value = itemId
 }
 
 async function collectEntry(entry: YmclLibraryEntry) {
 	if (!activeProfileId.value || collectingId.value) return
 	collectingId.value = entry.id
 	try {
-		await ymcl.skinCollect(
+		const { skin } = await ymcl.skinCollect(
 			props.domainId,
 			activeProfileId.value,
 			entry.hash ?? entry.id,
 			entry.name ?? undefined,
 		)
 		addNotification({ type: 'success', title: formatMessage(messages.collectedNotice) })
-		const isCape = entry.entry_type === 'cape'
 		await load()
-		activeTab.value = isCape ? 'capes' : 'skins'
+		revealItem(isCapeEntry(entry) ? 'cape' : 'skin', skin.id)
 	} catch (error) {
 		addNotification({
 			type: 'error',
@@ -574,80 +661,13 @@ async function collectEntry(entry: YmclLibraryEntry) {
 	}
 }
 
-function openUploadModal(kind: 'skin' | 'cape' = 'skin') {
-	uploadKind.value = kind
-	uploadName.value = ''
-	suggestedUploadName = ''
-	uploadDataUrl.value = null
-	uploadFilename.value = kind === 'cape' ? 'cape.png' : 'skin.png'
-	uploadModel.value = 'classic'
-	uploadError.value = null
-	uploadModalOpen.value = true
-	uploadModal.value?.show()
+function collectUpload(upload: YmclUploadedTexture) {
+	void collectEntry({ ...upload, id: upload.hash })
 }
 
-function uploadProblemMessage(problem: TextureUploadProblem): string {
-	if (problem.kind === 'not-png') return formatMessage(messages.notPng)
-	if (problem.kind === 'too-large')
-		return formatMessage(messages.tooLarge, { size: Math.ceil(problem.bytes / 1024) })
-	return formatMessage(uploadKind.value === 'cape' ? messages.notCape : messages.notSkin, {
-		width: problem.width,
-		height: problem.height,
-	})
-}
-
-/** Shows an upload problem in the dialog and as a notification, so it is never silent. */
-function reportUploadError(message: string, error?: unknown) {
-	if (error !== undefined) console.error('[skin upload]', error)
-	uploadError.value = message
-	addNotification({ type: 'error', title: formatMessage(messages.title), text: message })
-}
-
-/**
- * Picks the file with the native dialog and reads it through the launcher's
- * skin reader; the webview file input does not open in the desktop app and
- * the webview fs scope does not cover arbitrary user folders.
- */
-async function openUploadFileBrowser() {
-	let path: string | null
-	try {
-		const picked: unknown = await open({
-			multiple: false,
-			filters: [{ name: 'PNG', extensions: ['png', 'PNG'] }],
-		})
-		path =
-			typeof picked === 'string' ? picked : ((picked as { path?: string } | null)?.path ?? null)
-	} catch (error) {
-		reportUploadError(
-			formatMessage(messages.pickFailed, { message: ymclErrorMessage(error) }),
-			error,
-		)
-		return
-	}
-	if (!path) return
-	await loadTextureFromPath(path)
-}
-
-/** Reads a picked or dropped file and runs it through the same checks and preview. */
-async function loadTextureFromPath(path: string) {
-	const filename = path.split(/[\\/]/).pop() || ''
-	if (!filename.toLowerCase().endsWith('.png')) {
-		uploadDataUrl.value = null
-		reportUploadError(formatMessage(messages.notPng))
-		return
-	}
-	let bytes: Uint8Array
-	try {
-		bytes = await get_dragged_skin_data(path)
-	} catch (error) {
-		reportUploadError(
-			formatMessage(messages.fileReadFailed, { message: ymclErrorMessage(error) }),
-			error,
-		)
-		return
-	}
-	await prepareUpload(bytes, filename)
-}
+const uploadKindForTab = computed<TextureKind>(() =>
+	activeTab.value === 'capes' ? 'cape' : 'skin',
+)
 
 /**
  * Takes a file dropped onto the Skins page. It opens this wardrobe's upload
@@ -655,98 +675,55 @@ async function loadTextureFromPath(path: string) {
  * skin editor, so the file is uploaded to the domain.
  */
 async function acceptDroppedFile(path: string) {
-	if (!uploadModalOpen.value) openUploadModal(activeTab.value === 'capes' ? 'cape' : 'skin')
-	await loadTextureFromPath(path)
+	await uploadModal.value?.acceptDroppedFile(path, uploadKindForTab.value)
 }
 
 defineExpose({ acceptDroppedFile })
 
-async function prepareUpload(bytes: Uint8Array, filename: string) {
-	uploadDataUrl.value = null
-	const problem = checkTextureUpload(bytes, uploadKind.value)
-	if (problem) {
-		reportUploadError(uploadProblemMessage(problem))
-		return
-	}
-	uploadError.value = null
-	if (!uploadName.value.trim() || uploadName.value === suggestedUploadName) {
-		const taken = [...(closet.value?.skins ?? []), ...(closet.value?.capes ?? [])].map(
-			(item) => item.name ?? '',
-		)
-		suggestedUploadName = defaultTextureName(filename, uploadKind.value, taken)
-		uploadName.value = suggestedUploadName
-	}
+async function putOn(kind: TextureKind, itemId: string): Promise<boolean> {
+	if (!activeProfileId.value) return false
+	const outfit = outfitWith(equipped.value, kind, itemId)
 	try {
-		const original = `data:image/png;base64,${bytesToBase64(bytes)}`
-		uploadFilename.value = filename || (uploadKind.value === 'cape' ? 'cape.png' : 'skin.png')
-		if (uploadKind.value === 'cape') {
-			// 披风纹理不做皮肤归一化，直接使用原图。
-			uploadDataUrl.value = original
-			return
-		}
-		const normalized = await normalize_skin_texture(original)
-		const normalizedUrl = `data:image/png;base64,${bytesToBase64(normalized)}`
-		uploadDataUrl.value = normalizedUrl
-		uploadModel.value = (await determineModelType(normalizedUrl)) === 'SLIM' ? 'slim' : 'classic'
+		await ymcl.skinEquip(props.domainId, activeProfileId.value, outfit.skinId, outfit.capeId)
+		return true
 	} catch (error) {
-		reportUploadError(
-			formatMessage(messages.fileReadFailed, { message: ymclErrorMessage(error) }),
-			error,
-		)
+		console.error('[skin upload]', error)
+		addNotification({
+			type: 'warning',
+			title: formatMessage(messages.title),
+			text: formatMessage(messages.uploadNotApplied, { message: ymclErrorMessage(error) }),
+		})
+		return false
 	}
 }
 
-async function confirmUpload() {
-	if (uploading.value) return
-	if (!activeProfileId.value) {
-		reportUploadError(formatMessage(messages.noProfile))
-		return
+async function onUploaded(result: TextureUploadResult) {
+	if (result.publishRefused) {
+		addNotification({
+			type: 'warning',
+			title: formatMessage(messages.title),
+			text: formatMessage(messages.publishRefused),
+		})
 	}
-	if (!uploadDataUrl.value) {
-		reportUploadError(formatMessage(messages.noFile))
-		return
-	}
-	const name = normalizeTextureName(uploadName.value)
-	if (!name) {
-		reportUploadError(formatMessage(messages.nameRequired))
-		return
-	}
-	uploading.value = true
-	uploadError.value = null
-	try {
-		if (uploadKind.value === 'cape') {
-			await ymcl.capeUpload(
-				props.domainId,
-				activeProfileId.value,
-				uploadDataUrl.value,
-				uploadFilename.value,
-				name,
-			)
-			addNotification({ type: 'success', title: formatMessage(messages.uploadCapeSuccess) })
-		} else {
-			await ymcl.skinUpload(
-				props.domainId,
-				activeProfileId.value,
-				uploadDataUrl.value,
-				uploadModel.value,
-				uploadFilename.value,
-				name,
-			)
-			addNotification({ type: 'success', title: formatMessage(messages.uploadSuccess) })
-		}
-		uploadModal.value?.hide()
-		await load()
-	} catch (error) {
-		reportUploadError(
-			formatMessage(
-				uploadKind.value === 'cape' ? messages.uploadCapeFailed : messages.uploadFailed,
-				{ message: ymclErrorMessage(error) },
+	if (!result.apply) {
+		addNotification({
+			type: 'success',
+			title: formatMessage(
+				result.kind === 'cape' ? messages.uploadCapeSuccess : messages.uploadSuccess,
 			),
-			error,
-		)
-	} finally {
-		uploading.value = false
+		})
+	} else if (await putOn(result.kind, result.item.id)) {
+		addNotification({ type: 'success', title: formatMessage(messages.uploadApplied) })
 	}
+	libraryLoaded.value = false
+	await Promise.all([load(), loadUploads()])
+	revealItem(result.kind, result.item.id)
+}
+
+/** An edited or deleted upload also changes the wardrobe, the characters and the library. */
+async function onUploadsChanged() {
+	libraryLoaded.value = false
+	await Promise.all([load(), loadUploads()])
 }
 
 function openRename(kind: 'skins' | 'capes', item: { id: string; name?: string | null }) {
@@ -779,19 +756,16 @@ async function saveRename() {
 	}
 }
 
-function confirmDeleteSkin(skin: YmclClosetSkin) {
-	skinToDelete.value = skin
+function confirmDelete(item: { id: string; name?: string | null }) {
+	itemToDelete.value = { id: item.id, name: item.name ?? item.id }
 	deleteModal.value?.show()
 }
 
-async function deleteSkin() {
-	const skin = skinToDelete.value
-	if (!skin || !activeProfileId.value) return
+async function deleteItem() {
+	const item = itemToDelete.value
+	if (!item || !activeProfileId.value) return
 	try {
-		await ymcl.skinDelete(props.domainId, activeProfileId.value, skin.id)
-		if (selectedSkinId.value === skin.id) {
-			selectedSkinId.value = null
-		}
+		await ymcl.skinDelete(props.domainId, activeProfileId.value, item.id)
 		await load()
 	} catch (error) {
 		addNotification({
@@ -800,26 +774,50 @@ async function deleteSkin() {
 			text: formatMessage(messages.deleteFailed, { message: ymclErrorMessage(error) }),
 		})
 	} finally {
-		skinToDelete.value = null
+		itemToDelete.value = null
 	}
 }
 
-function switchTab(index: number) {
-	activeTab.value = index === 0 ? 'skins' : index === 1 ? 'capes' : 'library'
-	if (activeTab.value === 'library' && !libraryLoaded.value) {
-		void loadLibrary(true)
-	}
+function switchTab(tab: TabKey) {
+	if (tab === activeTab.value) return
+	activeTab.value = tab
+	searchQuery.value = ''
+	libraryPreview.value = null
+	refreshLibrary()
 }
 
 onMounted(() => {
 	void load()
+	void loadFeatures()
 })
 
-const tabLinks = computed(() => [
-	{ href: 'skins', label: formatMessage(messages.skinsTab) },
-	{ href: 'capes', label: formatMessage(messages.capesTab) },
-	{ href: 'library', label: formatMessage(messages.libraryTab) },
+const tabs = computed<{ key: TabKey; label: string }[]>(() => [
+	{ key: 'skins', label: formatMessage(messages.skinsTab) },
+	{ key: 'capes', label: formatMessage(messages.capesTab) },
+	{ key: 'library', label: formatMessage(messages.libraryTab) },
+	...(features.value.uploads
+		? [{ key: 'uploads' as const, label: formatMessage(messages.uploadsTab) }]
+		: []),
 ])
+const tabLinks = computed(() => tabs.value.map(({ key, label }) => ({ href: key, label })))
+
+function kindFilterLabel(kind: TextureKind | 'all'): string {
+	if (kind === 'all') return formatMessage(messages.kindAll)
+	return formatMessage(kind === 'cape' ? messages.capesTab : messages.skinsTab)
+}
+
+function sortLabel(sort: LibrarySort): string {
+	return formatMessage(sort === 'hot' ? messages.sortHot : messages.sortNew)
+}
+
+function libraryDetails(entry: YmclLibraryEntry): string {
+	const details: string[] = []
+	if (entry.mine) details.push(formatMessage(messages.mine))
+	else if (entry.uploader) details.push(formatMessage(messages.uploader, { name: entry.uploader }))
+	if (typeof entry.uses === 'number')
+		details.push(formatMessage(messages.uses, { count: entry.uses }))
+	return details.join(' · ')
+}
 </script>
 
 <template>
@@ -867,7 +865,7 @@ const tabLinks = computed(() => [
 						:nametag="activeProfile?.name"
 						:initial-rotation="Math.PI / 8"
 					>
-						<template v-if="hasPendingChange" #subtitle>
+						<template v-if="hasPendingChange && !libraryPreview" #subtitle>
 							<div class="flex flex-wrap items-center justify-center gap-2 px-2">
 								<button
 									class="flex h-10 min-w-0 cursor-pointer items-center justify-center gap-2 rounded-[14px] border-0 bg-surface-4 px-4 py-2.5 text-base font-semibold leading-5 text-contrast shadow-md transition-[filter,transform] duration-200 enabled:hover:brightness-[--hover-brightness] enabled:active:scale-95 disabled:cursor-not-allowed disabled:opacity-50"
@@ -894,23 +892,58 @@ const tabLinks = computed(() => [
 			<div class="pt-2">
 				<div class="mb-4 flex flex-wrap items-center justify-between gap-3">
 					<NavTabs
-						:active-index="activeTab === 'skins' ? 0 : activeTab === 'capes' ? 1 : 2"
+						:active-index="tabs.findIndex((tab) => tab.key === activeTab)"
 						:links="tabLinks"
 						mode="local"
-						@tab-click="switchTab"
+						@tab-click="(index: number) => switchTab(tabs[index].key)"
 					/>
-					<ButtonStyled v-if="activeTab === 'skins'" color="brand">
-						<button @click="openUploadModal('skin')">
+					<ButtonStyled color="brand">
+						<button @click="uploadModal?.show(uploadKindForTab)">
 							<PlusIcon />
-							{{ formatMessage(messages.uploadButton) }}
+							{{
+								formatMessage(
+									uploadKindForTab === 'cape' ? messages.uploadCapeButton : messages.uploadButton,
+								)
+							}}
 						</button>
 					</ButtonStyled>
-					<ButtonStyled v-else-if="activeTab === 'capes'" color="brand">
-						<button @click="openUploadModal('cape')">
-							<PlusIcon />
-							{{ formatMessage(messages.uploadCapeButton) }}
-						</button>
-					</ButtonStyled>
+				</div>
+
+				<div
+					v-if="activeTab !== 'uploads'"
+					class="mb-4 flex flex-wrap items-center gap-x-6 gap-y-3"
+				>
+					<StyledInput
+						v-model="searchQuery"
+						:icon="SearchIcon"
+						type="search"
+						clearable
+						:placeholder="
+							formatMessage(
+								activeTab === 'library' && features.library_search
+									? messages.searchLibraryPlaceholder
+									: messages.searchPlaceholder,
+							)
+						"
+						wrapper-class="min-w-48 max-w-80 flex-1"
+					/>
+					<template v-if="activeTab === 'library'">
+						<Chips
+							v-model="libraryKind"
+							:items="['all', 'skin', 'cape'] as (TextureKind | 'all')[]"
+							:format-label="kindFilterLabel"
+							:aria-label="formatMessage(messages.kindFilter)"
+							size="small"
+						/>
+						<Chips
+							v-if="features.library_search"
+							v-model="librarySort"
+							:items="['new', 'hot'] as LibrarySort[]"
+							:format-label="sortLabel"
+							:aria-label="formatMessage(messages.sortLabel)"
+							size="small"
+						/>
+					</template>
 				</div>
 
 				<div v-if="activeTab === 'skins'">
@@ -920,9 +953,15 @@ const tabLinks = computed(() => [
 					>
 						{{ formatMessage(messages.emptySkins) }}
 					</div>
+					<div
+						v-else-if="visibleSkins.length === 0"
+						class="rounded-xl bg-surface-2 p-6 text-center text-secondary"
+					>
+						{{ formatMessage(messages.noResults) }}
+					</div>
 					<div v-else class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
 						<button
-							v-for="skin in closet.skins"
+							v-for="skin in visibleSkins"
 							:key="skin.id"
 							class="group relative m-0 flex cursor-pointer flex-col gap-2 border-0 bg-transparent p-1 text-left"
 							@click="selectSkin(skin)"
@@ -946,6 +985,20 @@ const tabLinks = computed(() => [
 									<CheckIcon class="size-3" />
 									{{ formatMessage(messages.equippedBadge) }}
 								</div>
+								<div
+									v-if="uploadVisibility.has(skin.hash ?? '')"
+									class="absolute top-2 right-2 flex size-6 items-center justify-center rounded-full bg-surface-4 text-contrast"
+									:title="
+										formatMessage(
+											uploadVisibility.get(skin.hash ?? '')
+												? messages.publicBadge
+												: messages.privateBadge,
+										)
+									"
+								>
+									<GlobeIcon v-if="uploadVisibility.get(skin.hash ?? '')" class="size-4" />
+									<LockIcon v-else class="size-4" />
+								</div>
 								<span
 									class="absolute right-12 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
 									role="button"
@@ -957,7 +1010,8 @@ const tabLinks = computed(() => [
 								<span
 									class="absolute right-2 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
 									role="button"
-									@click.stop="confirmDeleteSkin(skin)"
+									:aria-label="formatMessage(messages.removeAction)"
+									@click.stop="confirmDelete(skin)"
 								>
 									<TrashIcon class="size-4 text-contrast" />
 								</span>
@@ -976,6 +1030,12 @@ const tabLinks = computed(() => [
 					>
 						{{ formatMessage(messages.emptyCapesWithUpload) }}
 					</div>
+					<div
+						v-else-if="visibleCapes.length === 0"
+						class="rounded-xl bg-surface-2 p-6 text-center text-secondary"
+					>
+						{{ formatMessage(messages.noResults) }}
+					</div>
 					<div v-else class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
 						<button
 							class="group relative m-0 flex cursor-pointer flex-col gap-2 border-0 bg-transparent p-1 text-left"
@@ -993,7 +1053,7 @@ const tabLinks = computed(() => [
 							</div>
 						</button>
 						<button
-							v-for="cape in closet.capes"
+							v-for="cape in visibleCapes"
 							:key="cape.id"
 							class="group relative m-0 flex cursor-pointer flex-col gap-2 border-0 bg-transparent p-1 text-left"
 							@click="selectCape(cape)"
@@ -1004,9 +1064,11 @@ const tabLinks = computed(() => [
 									selectedCapeId === cape.id ? 'ring-2 ring-brand' : 'group-hover:brightness-110'
 								"
 							>
-								<div v-if="capeDataUrls.get(cape.id)" class="cape-thumb">
-									<img :src="capeDataUrls.get(cape.id)" :alt="cape.name ?? cape.id" />
-								</div>
+								<DomainCapeThumb
+									v-if="capeDataUrls.get(cape.id)"
+									:src="capeDataUrls.get(cape.id)!"
+									:alt="cape.name ?? cape.id"
+								/>
 								<div
 									v-if="equipped?.cape_id === cape.id"
 									class="absolute top-2 left-2 flex items-center gap-1 rounded-full bg-brand px-2 py-0.5 text-xs font-semibold text-contrast"
@@ -1015,12 +1077,20 @@ const tabLinks = computed(() => [
 									{{ formatMessage(messages.equippedBadge) }}
 								</div>
 								<span
-									class="absolute right-2 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
+									class="absolute right-12 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
 									role="button"
 									:aria-label="formatMessage(messages.renameAction)"
 									@click.stop="openRename('capes', cape)"
 								>
 									<EditIcon class="size-4 text-contrast" />
+								</span>
+								<span
+									class="absolute right-2 bottom-2 flex size-8 cursor-pointer items-center justify-center rounded-full bg-surface-4 opacity-0 transition-opacity group-hover:opacity-100"
+									role="button"
+									:aria-label="formatMessage(messages.removeAction)"
+									@click.stop="confirmDelete(cape)"
+								>
+									<TrashIcon class="size-4 text-contrast" />
 								</span>
 							</div>
 							<span class="truncate px-1 text-sm font-medium text-primary">
@@ -1030,40 +1100,64 @@ const tabLinks = computed(() => [
 					</div>
 				</div>
 
+				<DomainTextureUploads
+					v-else-if="activeTab === 'uploads'"
+					:domain-id="props.domainId"
+					:uploads="uploads"
+					:loading="uploadsLoading"
+					:can-publish="features.public_upload"
+					:skin-previews="skinPreviews"
+					:cape-textures="capeDataUrls"
+					:collecting-id="collectingId"
+					@changed="onUploadsChanged"
+					@collect="collectUpload"
+				/>
+
 				<div v-else>
 					<div
-						v-if="libraryLoaded && libraryItems.length === 0"
+						v-if="libraryLoaded && !libraryLoading && visibleLibrary.length === 0"
 						class="rounded-xl bg-bg-raised p-6 text-center text-secondary"
 					>
-						{{ formatMessage(messages.emptyLibrary) }}
+						{{ formatMessage(isLibraryFiltered ? messages.noResults : messages.emptyLibrary) }}
 					</div>
 					<div v-else class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
 						<div
-							v-for="entry in libraryItems"
+							v-for="entry in visibleLibrary"
 							:key="entry.id"
 							class="group relative m-0 flex flex-col gap-2 p-1 text-left"
 						>
 							<div
-								class="relative aspect-[31/40] w-full overflow-hidden rounded-[20px] bg-bg-raised transition-all group-hover:brightness-110"
+								class="relative aspect-[31/40] w-full overflow-hidden rounded-[20px] bg-bg-raised transition-all"
+								:class="
+									libraryPreview?.id === entry.id
+										? 'ring-2 ring-brand'
+										: 'group-hover:brightness-110'
+								"
 							>
 								<!-- 披风缩略图走 CSS 裁切，皮肤条目仍是 WebGL 烘焙图 -->
-								<div
-									v-if="entry.entry_type === 'cape' && capeDataUrls.get(entry.id)"
-									class="cape-thumb"
-								>
-									<img :src="capeDataUrls.get(entry.id)" :alt="entry.name ?? entry.id" />
-								</div>
+								<DomainCapeThumb
+									v-if="isCapeEntry(entry) && capeDataUrls.get(entry.id)"
+									:src="capeDataUrls.get(entry.id)!"
+									:alt="entry.name ?? entry.id"
+								/>
 								<img
 									v-else-if="skinPreviews.get(entry.id)"
 									:src="skinPreviews.get(entry.id)"
 									:alt="entry.name ?? entry.id"
 									class="h-full w-full object-contain p-3"
 								/>
+								<button
+									type="button"
+									class="absolute inset-0 cursor-pointer border-0 bg-transparent"
+									:aria-label="entry.name ?? entry.id"
+									:aria-pressed="libraryPreview?.id === entry.id"
+									@click="libraryPreview = entry"
+								/>
 								<ButtonStyled color="brand">
 									<!-- 定位类必须落在 button 上：ButtonStyled 根元素是 display:contents，不生成盒子 -->
 									<button
 										class="absolute inset-x-3 bottom-3"
-										:disabled="collectingId === entry.id"
+										:disabled="collectingId !== null"
 										@click="collectEntry(entry)"
 									>
 										<SpinnerIcon v-if="collectingId === entry.id" class="animate-spin" />
@@ -1074,6 +1168,9 @@ const tabLinks = computed(() => [
 							</div>
 							<span class="truncate px-1 text-sm font-medium text-primary">
 								{{ entry.name ?? entry.id }}
+							</span>
+							<span v-if="libraryDetails(entry)" class="truncate px-1 text-xs text-secondary">
+								{{ libraryDetails(entry) }}
 							</span>
 						</div>
 					</div>
@@ -1088,83 +1185,21 @@ const tabLinks = computed(() => [
 				</div>
 			</div>
 
-			<NewModal
+			<DomainTextureUploadModal
 				ref="uploadModal"
-				:on-hide="() => (uploadModalOpen = false)"
-				:header="
-					uploadKind === 'cape'
-						? formatMessage(messages.uploadCapeTitle)
-						: formatMessage(messages.uploadTitle)
-				"
-			>
-				<div class="flex flex-col gap-4">
-					<p class="m-0 text-secondary">
-						{{ formatMessage(messages.uploadDescription, { domain: props.domainName }) }}
-					</p>
-					<div
-						class="flex cursor-pointer items-center justify-center rounded-xl border-2 border-dashed border-surface-5 p-4"
-						@click="openUploadFileBrowser"
-					>
-						<span v-if="!uploadDataUrl" class="text-secondary">
-							{{
-								formatMessage(
-									uploadKind === 'cape' ? messages.fileCapeHint : messages.fileInputHint,
-								)
-							}}
-						</span>
-						<img
-							v-else
-							:src="uploadDataUrl"
-							:alt="uploadFilename"
-							class="max-h-40 object-contain"
-						/>
-					</div>
-					<p class="m-0 text-sm text-secondary">
-						{{
-							formatMessage(
-								uploadKind === 'cape' ? messages.capeRequirements : messages.skinRequirements,
-							)
-						}}
-					</p>
-					<p v-if="uploadError" role="alert" class="m-0 text-sm text-red">{{ uploadError }}</p>
-					<div>
-						<label class="mb-1 block text-sm font-semibold text-primary">
-							{{ formatMessage(messages.nameLabel) }}
-						</label>
-						<input
-							v-model="uploadName"
-							required
-							:maxlength="MAX_TEXTURE_NAME_LENGTH"
-							class="w-full rounded-lg border border-surface-5 bg-bg-raised p-2 text-primary"
-							:placeholder="formatMessage(messages.namePlaceholder)"
-						/>
-					</div>
-					<div v-if="uploadKind !== 'cape'">
-						<span class="mb-1 block text-sm font-semibold text-primary">
-							{{ formatMessage(messages.modelLabel) }}
-						</span>
-						<div class="flex gap-2">
-							<ButtonStyled :color="uploadModel === 'classic' ? 'brand' : 'standard'">
-								<button @click="uploadModel = 'classic'">
-									{{ formatMessage(messages.modelClassic) }}
-								</button>
-							</ButtonStyled>
-							<ButtonStyled :color="uploadModel === 'slim' ? 'brand' : 'standard'">
-								<button @click="uploadModel = 'slim'">
-									{{ formatMessage(messages.modelSlim) }}
-								</button>
-							</ButtonStyled>
-						</div>
-					</div>
-					<ButtonStyled color="brand" class="mt-2">
-						<button :disabled="uploading" @click="confirmUpload">
-							<SpinnerIcon v-if="uploading" class="animate-spin" />
-							<PlusIcon v-else />
-							{{ formatMessage(messages.uploadProceed) }}
-						</button>
-					</ButtonStyled>
-				</div>
-			</NewModal>
+				:domain-id="props.domainId"
+				:domain-name="props.domainName"
+				:profile-id="activeProfileId"
+				:profile-name="activeProfile?.name"
+				:closet="closet"
+				:library="libraryItems"
+				:can-publish="features.public_upload"
+				:worn-skin="wornSkinTexture"
+				:worn-variant="knownVariant(equipped?.skin?.variant)"
+				:worn-cape="wornCapeTexture"
+				@uploaded="onUploaded"
+				@collect="collectEntry"
+			/>
 			<NewModal ref="renameModal" :header="formatMessage(messages.renameTitle)">
 				<form
 					class="flex w-[min(24rem,calc(95vw-10rem))] flex-col gap-3"
@@ -1188,10 +1223,10 @@ const tabLinks = computed(() => [
 			</NewModal>
 			<ConfirmModal
 				ref="deleteModal"
-				:title="formatMessage(messages.deleteTitle)"
+				:title="formatMessage(messages.deleteTitle, { name: itemToDelete?.name ?? '' })"
 				:description="formatMessage(messages.deleteDescription, { domain: props.domainName })"
 				:proceed-label="formatMessage(commonMessages.deleteLabel)"
-				@proceed="deleteSkin"
+				@proceed="deleteItem"
 			/>
 		</template>
 	</div>
@@ -1205,28 +1240,6 @@ const tabLinks = computed(() => [
 
 	@media (max-width: 700px) {
 		grid-template-columns: 1fr;
-	}
-}
-
-/* 缩放偏移整张 64×32 披风纹理，只露出 (1,1) 起 10×16 的正面区域 */
-.cape-thumb {
-	position: absolute;
-	inset: 0;
-	margin: auto;
-	height: 78%;
-	aspect-ratio: 10 / 16;
-	overflow: hidden;
-
-	img {
-		position: absolute;
-		width: calc(64 / 10 * 100%);
-		height: calc(32 / 16 * 100%);
-		left: calc(1 / 10 * -100%);
-		top: calc(1 / 16 * -100%);
-		image-rendering: pixelated;
-		/* 放大 1% 并以正面区域中心为原点，抵消取整导致相邻区域渗色 */
-		scale: 1.01;
-		transform-origin: calc(5 / 64 * 100%) calc(8 / 32 * 100%);
 	}
 }
 </style>
