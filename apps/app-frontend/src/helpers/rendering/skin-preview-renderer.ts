@@ -296,11 +296,18 @@ async function generateSkinPreviewsForGeneration(
 
 			const modelUrl = getModelUrlForVariant(variant)
 			const cape: Cape | undefined = capes.find((_cape) => _cape.id === skin.cape_id)
-			const rawRenderResult = await renderer.renderSkin(
-				await get_normalized_skin_texture(skin),
-				modelUrl,
-				cape?.texture,
-			)
+			let rawRenderResult: RawRenderResult
+			try {
+				rawRenderResult = await renderer.renderSkin(
+					await get_normalized_skin_texture(skin),
+					modelUrl,
+					cape?.texture,
+				)
+			} catch (error) {
+				// One unreadable texture must not cost the remaining skins their previews.
+				console.warn(`Failed to render the preview of skin ${key}:`, error)
+				continue
+			}
 
 			if (!isCurrentGeneration()) return
 
