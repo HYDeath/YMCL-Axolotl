@@ -21,6 +21,7 @@ use hyper_util::rt::{TokioIo, TokioTimer};
 use theseus::ErrorKind;
 use theseus::prelude::tcp_listen_any_loopback;
 use tokio::sync::{broadcast, oneshot};
+use tokio_util::sync::CancellationToken;
 
 static SERVER_SHUTDOWN: LazyLock<broadcast::Sender<()>> =
     LazyLock::new(|| broadcast::channel(1024).0);
@@ -43,8 +44,13 @@ pub async fn listen(
 /// resolver order. A service registered as `http://localhost:<port>/...` therefore has to
 /// accept both families, otherwise the redirect silently fails on whichever family the
 /// browser picked (typically `::1` on Windows).
-pub async fn listen_fixed_loopback(
+///
+/// Replies whose `state` differs from `expected_state` are refused, so a browser page left
+/// over from an earlier sign-in cannot end this one. Cancelling `cancel` yields `Ok(None)`.
+async fn listen_fixed_loopback(
     port: u16,
+    expected_state: String,
+    cancel: CancellationToken,
     listen_socket_tx: oneshot::Sender<Result<SocketAddr, theseus::Error>>,
 ) -> Result<Option<AuthorizationCodeReply>, theseus::Error> {
     let mut listeners = Vec::new();
@@ -73,9 +79,9 @@ pub async fn listen_fixed_loopback(
     if listeners.is_empty() {
         let error_msg = format!(
             "Failed to bind auth code reply socket: {}",
-            first_error
-                .map(|e| e.to_string())
-                .unwrap_or_else(|| "no loopback interface available".to_string())
+            first_error.map(|e| e.to_string()).unwrap_or_else(|| {
+                "no loopback interface available".to_string()
+            })
         );
         listen_socket_tx
             .send(Err(ErrorKind::OtherError(error_msg.clone()).into()))
@@ -83,7 +89,61 @@ pub async fn listen_fixed_loopback(
         return Err(ErrorKind::OtherError(error_msg).into());
     }
 
-    listen_with_listeners(listeners, bound_address, listen_socket_tx).await
+    listen_with_listeners(
+        listeners,
+        bound_address,
+        Some(expected_state),
+        cancel,
+        listen_socket_tx,
+    )
+    .await
+}
+
+/// Waits on a fixed loopback port for the reply to one browser sign-in.
+///
+/// `open_browser` runs once the port is bound. Returns `Ok(None)` when `cancel` fires first.
+/// The port is free again by the time this returns, whatever the outcome.
+pub async fn wait_for_fixed_loopback_reply(
+    port: u16,
+    expected_state: String,
+    timeout: Duration,
+    cancel: &CancellationToken,
+    open_browser: impl FnOnce() -> Result<(), theseus::Error>,
+) -> Result<Option<AuthorizationCodeReply>, theseus::Error> {
+    let stop = cancel.child_token();
+    let (listen_socket_tx, listen_socket) = oneshot::channel();
+    let mut listener = tokio::spawn(listen_fixed_loopback(
+        port,
+        expected_state,
+        stop.clone(),
+        listen_socket_tx,
+    ));
+
+    listen_socket.await.map_err(|_| {
+        ErrorKind::OtherError(
+            "Browser sign-in listener stopped before it was ready".into(),
+        )
+    })??;
+
+    if let Err(error) = open_browser() {
+        stop.cancel();
+        listener.await.ok();
+        return Err(error);
+    }
+
+    match tokio::time::timeout(timeout, &mut listener).await {
+        Ok(reply) => reply.map_err(|error| {
+            ErrorKind::OtherError(format!(
+                "Browser sign-in listener stopped unexpectedly: {error}"
+            ))
+        })?,
+        Err(_) => {
+            stop.cancel();
+            listener.await.ok();
+            Err(ErrorKind::OtherError("Browser sign-in timed out".into())
+                .into())
+        }
+    }
 }
 
 async fn listen_with_listener(
@@ -93,7 +153,14 @@ async fn listen_with_listener(
     match listener {
         Ok(listener) => {
             let bound_address = listener.local_addr().ok();
-            listen_with_listeners(vec![listener], bound_address, listen_socket_tx).await
+            listen_with_listeners(
+                vec![listener],
+                bound_address,
+                None,
+                CancellationToken::new(),
+                listen_socket_tx,
+            )
+            .await
         }
         Err(e) => {
             let error_msg =
@@ -115,12 +182,15 @@ async fn listen_with_listener(
 async fn listen_with_listeners(
     listeners: Vec<tokio::net::TcpListener>,
     bound_address: Option<SocketAddr>,
+    expected_state: Option<String>,
+    cancel: CancellationToken,
     listen_socket_tx: oneshot::Sender<Result<SocketAddr, theseus::Error>>,
 ) -> Result<Option<AuthorizationCodeReply>, theseus::Error> {
     let bound_address = match bound_address {
         Some(address) => address,
         None => {
-            let error_msg = "Failed to get auth code reply socket address".to_string();
+            let error_msg =
+                "Failed to get auth code reply socket address".to_string();
             listen_socket_tx
                 .send(Err(ErrorKind::OtherError(error_msg.clone()).into()))
                 .ok();
@@ -132,12 +202,12 @@ async fn listen_with_listeners(
     let mut auth_code = Mutex::new(None);
     let mut shutdown_notification = SERVER_SHUTDOWN.subscribe();
     let (socket_tx, mut socket_rx) = tokio::sync::mpsc::channel(16);
-	let mut accept_tasks = tokio::task::JoinSet::new();
+    let mut accept_tasks = tokio::task::JoinSet::new();
 
     for listener in listeners {
         let socket_tx = socket_tx.clone();
         let mut task_shutdown = SERVER_SHUTDOWN.subscribe();
-		accept_tasks.spawn(async move {
+        accept_tasks.spawn(async move {
             loop {
                 let accepted = tokio::select! {
                     biased;
@@ -155,13 +225,14 @@ async fn listen_with_listeners(
                     }
                 }
             }
-		});
+        });
     }
     drop(socket_tx);
 
     while auth_code.get_mut().unwrap().is_none() {
         let client_socket = tokio::select! {
             biased;
+            _ = cancel.cancelled() => break,
             _ = shutdown_notification.recv() => {
                 break;
             }
@@ -173,22 +244,28 @@ async fn listen_with_listeners(
             }
         };
 
-        if let Err(e) = hyper::server::conn::http1::Builder::new()
+        let connection = hyper::server::conn::http1::Builder::new()
             .keep_alive(false)
             .header_read_timeout(Duration::from_secs(5))
             .timer(TokioTimer::new())
             .auto_date_header(false)
             .serve_connection(
                 TokioIo::new(client_socket),
-                hyper::service::service_fn(|req| handle_reply(req, &auth_code)),
-            )
-            .await
-        {
+                hyper::service::service_fn(|req| {
+                    handle_reply(req, &auth_code, expected_state.as_deref())
+                }),
+            );
+        let served = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => break,
+            served = connection => served,
+        };
+        if let Err(e) = served {
             tracing::warn!("Failed to handle auth code reply: {e}");
         }
     }
 
-	accept_tasks.shutdown().await;
+    accept_tasks.shutdown().await;
 
     Ok(auth_code.into_inner().unwrap())
 }
@@ -251,6 +328,7 @@ fn render_reply_page(language: &str, title: &str, message: &str) -> String {
 async fn handle_reply(
     req: hyper::Request<Incoming>,
     auth_code_out: &Mutex<Option<AuthorizationCodeReply>>,
+    expected_state: Option<&str>,
 ) -> Result<hyper::Response<String>, hyper::http::Error> {
     if req.method() != hyper::Method::GET {
         return hyper::Response::builder()
@@ -271,6 +349,9 @@ async fn handle_reply(
             code: params.get("code")?.to_string(),
             state: params.get("state").map(ToString::to_string),
         })
+    });
+    let auth_code = auth_code.filter(|reply| {
+        expected_state.is_none() || reply.state.as_deref() == expected_state
     });
 
     let response = if let Some(auth_code) = auth_code {
@@ -296,4 +377,199 @@ async fn handle_reply(
     }?;
 
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::oauth_utils::login_attempts::LoginAttempts;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    const LONG: Duration = Duration::from_secs(60);
+
+    async fn free_port() -> u16 {
+        tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port()
+    }
+
+    async fn assert_port_is_free(port: u16) {
+        tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+            .await
+            .expect("the IPv4 callback port should be released");
+        if let Err(error) =
+            tokio::net::TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await
+        {
+            assert_ne!(error.kind(), std::io::ErrorKind::AddrInUse);
+        }
+    }
+
+    async fn request(port: u16, query: &str) -> String {
+        let mut socket =
+            tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+                .await
+                .unwrap();
+        socket
+            .write_all(
+                format!("GET /?{query} HTTP/1.1\r\nHost: localhost\r\n\r\n")
+                    .as_bytes(),
+            )
+            .await
+            .unwrap();
+        let mut response = String::new();
+        socket.read_to_string(&mut response).await.unwrap();
+        response
+    }
+
+    #[tokio::test]
+    async fn cancelling_returns_nothing_and_frees_the_port() {
+        let port = free_port().await;
+        let cancel = CancellationToken::new();
+        let reply = wait_for_fixed_loopback_reply(
+            port,
+            "state".into(),
+            LONG,
+            &cancel,
+            || {
+                cancel.cancel();
+                Ok(())
+            },
+        )
+        .await
+        .unwrap();
+
+        assert!(reply.is_none());
+        assert_port_is_free(port).await;
+    }
+
+    #[tokio::test]
+    async fn cancelling_does_not_wait_for_an_idle_browser_connection() {
+        let port = free_port().await;
+        let cancel = CancellationToken::new();
+        let (ready_tx, ready) = oneshot::channel();
+        let (reply, _socket) = tokio::time::timeout(
+            Duration::from_secs(2),
+            futures::future::join(
+                wait_for_fixed_loopback_reply(
+                    port,
+                    "state".into(),
+                    LONG,
+                    &cancel,
+                    || {
+                        ready_tx.send(()).ok();
+                        Ok(())
+                    },
+                ),
+                async {
+                    ready.await.unwrap();
+                    let socket = tokio::net::TcpStream::connect((
+                        Ipv4Addr::LOCALHOST,
+                        port,
+                    ))
+                    .await
+                    .unwrap();
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    cancel.cancel();
+                    socket
+                },
+            ),
+        )
+        .await
+        .expect("cancelling should not wait for the header timeout");
+
+        assert!(reply.unwrap().is_none());
+        assert_port_is_free(port).await;
+    }
+
+    #[tokio::test]
+    async fn repeated_reopening_never_finds_the_port_in_use() {
+        let port = free_port().await;
+        let attempts = LoginAttempts::new();
+
+        let wait = async || {
+            let attempt = attempts.begin().await;
+            wait_for_fixed_loopback_reply(
+                port,
+                "state".into(),
+                LONG,
+                attempt.cancellation(),
+                || Ok(()),
+            )
+            .await
+        };
+        let replies = futures::future::join(
+            futures::future::join_all((0..20).map(|_| wait())),
+            async {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                assert!(attempts.cancel().await);
+            },
+        )
+        .await
+        .0;
+
+        for reply in replies {
+            assert!(reply.unwrap().is_none());
+        }
+        assert_port_is_free(port).await;
+    }
+
+    #[tokio::test]
+    async fn a_reply_from_an_earlier_sign_in_is_refused() {
+        let port = free_port().await;
+        let cancel = CancellationToken::new();
+        let (ready_tx, ready) = oneshot::channel();
+        let (reply, ()) = tokio::join!(
+            wait_for_fixed_loopback_reply(
+                port,
+                "current".into(),
+                LONG,
+                &cancel,
+                || {
+                    ready_tx.send(()).ok();
+                    Ok(())
+                },
+            ),
+            async {
+                ready.await.unwrap();
+                let stale = request(port, "code=old&state=earlier").await;
+                assert!(stale.starts_with("HTTP/1.1 400"));
+                let current = request(port, "code=new&state=current").await;
+                assert!(current.starts_with("HTTP/1.1 200"));
+            }
+        );
+
+        assert_eq!(reply.unwrap().unwrap().code, "new");
+        assert_port_is_free(port).await;
+    }
+
+    #[tokio::test]
+    async fn timing_out_or_failing_to_open_frees_the_port() {
+        let port = free_port().await;
+        let cancel = CancellationToken::new();
+
+        let timed_out = wait_for_fixed_loopback_reply(
+            port,
+            "state".into(),
+            Duration::from_millis(20),
+            &cancel,
+            || Ok(()),
+        )
+        .await;
+        assert!(timed_out.is_err());
+        assert_port_is_free(port).await;
+
+        let not_opened = wait_for_fixed_loopback_reply(
+            port,
+            "state".into(),
+            LONG,
+            &cancel,
+            || Err(ErrorKind::OtherError("no browser".into()).into()),
+        )
+        .await;
+        assert!(not_opened.is_err());
+        assert_port_is_free(port).await;
+    }
 }

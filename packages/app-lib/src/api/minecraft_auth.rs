@@ -9,10 +9,11 @@ use uuid::Uuid;
 use crate::State;
 pub use crate::state::YggdrasilLoginResult;
 use crate::state::{
-    Credentials, MinecraftAccountType, MinecraftLoginFlow, MinecraftProfile,
-    YggdrasilAccount,
+    Credentials, MinecraftAccountType, MinecraftProfile, YggdrasilAccount,
 };
-pub use crate::state::{MinecraftDeviceLoginFlow, MinecraftDeviceLoginPoll};
+pub use crate::state::{
+    MinecraftDeviceLoginFlow, MinecraftDeviceLoginPoll, MinecraftLoginFlow,
+};
 use crate::util::fetch::INSECURE_REQWEST_CLIENT;
 use crate::util::mojang::{mojang_service_url, should_use_mojang_mirror};
 

@@ -77,7 +77,7 @@ fn main() {
                         "check_mojang_services",
                         "set_mojang_auth_use_mirror",
                         "login",
-                        "browser_login",
+                        "cancel_login",
                         "begin_device_login",
                         "poll_device_login",
                         "begin_yggdrasil_login",

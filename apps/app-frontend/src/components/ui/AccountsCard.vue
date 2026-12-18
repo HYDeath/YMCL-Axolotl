@@ -1,4 +1,26 @@
 <template>
+	<DefineBrowserLoginStatus>
+		<div class="flex flex-col gap-2" role="status">
+			<span class="flex items-center gap-2 text-sm text-primary">
+				<SpinnerIcon class="shrink-0 animate-spin" />
+				{{ formatMessage(messages.browserLoginWaiting) }}
+			</span>
+			<div class="flex flex-wrap gap-2">
+				<ButtonStyled color="brand">
+					<button :disabled="microsoftLoginCancelling || offline" @click="login()">
+						<RefreshCwIcon />
+						{{ formatMessage(messages.browserLoginReopen) }}
+					</button>
+				</ButtonStyled>
+				<ButtonStyled>
+					<button :disabled="microsoftLoginCancelling" @click="cancelBrowserLogin()">
+						<XIcon />
+						{{ formatMessage(commonMessages.cancelButton) }}
+					</button>
+				</ButtonStyled>
+			</div>
+		</div>
+	</DefineBrowserLoginStatus>
 	<DefineAccountPanel v-slot="{ inDialog }">
 		<div class="flex flex-col gap-2">
 			<div
@@ -195,9 +217,11 @@
 							{{ formatMessage(messages.switchProfile) }}
 						</button>
 					</ButtonStyled>
-					<ButtonStyled v-if="!offline" class="w-full">
+					<BrowserLoginStatus v-if="browserLoginWaiting" />
+					<ButtonStyled v-else-if="!offline" class="w-full">
 						<button :disabled="loginDisabled" @click="login()">
-							<PlusIcon />
+							<SpinnerIcon v-if="loginDisabled" class="animate-spin" />
+							<PlusIcon v-else />
 							{{ formatMessage(messages.addOfficialAccount) }}
 						</button>
 					</ButtonStyled>
@@ -231,7 +255,8 @@
 				{{ formatMessage(messages.addDomain) }}
 			</button>
 		</ButtonStyled>
-		<ButtonStyled v-if="!offline" color="brand">
+		<BrowserLoginStatus v-if="browserLoginWaiting" />
+		<ButtonStyled v-else-if="!offline" color="brand">
 			<button color="primary" :disabled="loginDisabled" @click="login()">
 				<LogInIcon v-if="!loginDisabled" />
 				<SpinnerIcon v-else class="animate-spin" />
@@ -351,7 +376,8 @@
 						{{ formatMessage(messages.addDomain) }}
 					</button>
 				</ButtonStyled>
-				<ButtonStyled v-if="visibleAccounts.length > 0 && !offline" class="w-full">
+				<BrowserLoginStatus v-if="browserLoginWaiting" />
+				<ButtonStyled v-else-if="visibleAccounts.length > 0 && !offline" class="w-full">
 					<button :disabled="loginDisabled" @click="login()">
 						<PlusIcon />
 						{{ formatMessage(messages.addMicrosoftAccount) }}
@@ -594,6 +620,7 @@ import {
 	SpinnerIcon,
 	TrashIcon,
 	UsersIcon,
+	XIcon,
 } from '@modrinth/assets'
 import {
 	Accordion,
@@ -623,6 +650,7 @@ import MinecraftLoginModal from '@/components/ui/MinecraftLoginModal.vue'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 import AddDomainModal from '@/components/ymcl/AddDomainModal.vue'
 import DomainLoginModal from '@/components/ymcl/DomainLoginModal.vue'
+import { type MicrosoftLoginPhaseEvent, useMicrosoftLogin } from '@/composables/use-microsoft-login'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import {
 	accountsForDomain,
@@ -633,6 +661,7 @@ import { trackEvent } from '@/helpers/analytics'
 import {
 	add_offline_user,
 	begin_yggdrasil_login,
+	cancel_login,
 	delete_yggdrasil_password,
 	finish_yggdrasil_login,
 	get_default_user,
@@ -653,6 +682,7 @@ import { handleSevereError } from '@/store/error.js'
 import { useYmclStore } from '@/store/ymcl'
 
 const [DefineAccountPanel, AccountPanel] = createReusableTemplate<{ inDialog: boolean }>()
+const [DefineBrowserLoginStatus, BrowserLoginStatus] = createReusableTemplate()
 const { formatMessage } = useVIntl()
 const { addNotification, handleError } = injectNotificationManager()
 const { offline, refreshBrowserOffline } = useNetworkStatus()
@@ -720,7 +750,33 @@ type YggdrasilLoginResult =
 const LITTLE_SKIN_API_ROOT = 'https://littleskin.cn/api/yggdrasil'
 
 const accounts: Ref<MinecraftCredential[]> = ref([])
-const loginDisabled = ref(false)
+const accountBusy = ref(false)
+const {
+	phase: microsoftLoginPhase,
+	cancelling: microsoftLoginCancelling,
+	start: startMicrosoftLogin,
+	cancel: cancelMicrosoftLogin,
+	onPhase: onMicrosoftLoginPhase,
+} = useMicrosoftLogin<MinecraftCredential>({
+	start: (attemptId) =>
+		loginToMinecraft(
+			{
+				trouble: formatMessage(messages.loginTrouble),
+				browserLogin: formatMessage(messages.loginBrowser),
+				deviceCode: formatMessage(messages.loginDeviceCode),
+			},
+			attemptId,
+		),
+	cancel: cancel_login,
+})
+const browserLoginWaiting = computed(() => microsoftLoginPhase.value === 'browser')
+/** Waiting for the browser can take minutes, so it leaves the other sign-ins usable. */
+const loginDisabled = computed(
+	() =>
+		accountBusy.value ||
+		microsoftLoginPhase.value === 'window' ||
+		microsoftLoginPhase.value === 'finishing',
+)
 const defaultUser = ref<string | undefined>()
 const equippedSkin = ref<Skin | null>(null)
 const accountChangeRevision = ref(0)
@@ -891,16 +947,11 @@ async function setEquippedSkin(skin: Skin) {
 	}
 }
 
-function setLoginDisabled(value: boolean) {
-	loginDisabled.value = value
-}
-
 defineExpose({
 	accountChangeRevision,
 	login,
 	refreshValues,
 	setEquippedSkin,
-	setLoginDisabled,
 	loginDisabled,
 	get selectedProfile() {
 		const account = selectedAccount.value
@@ -1240,23 +1291,24 @@ async function setAccount(account: MinecraftCredential) {
 
 async function login() {
 	if (offline.value) return
-	loginDisabled.value = true
 	try {
-		const account = await loginToMinecraft({
-			trouble: formatMessage(messages.loginTrouble),
-			browserLogin: formatMessage(messages.loginBrowser),
-			deviceCode: formatMessage(messages.loginDeviceCode),
-		})
+		const account = await startMicrosoftLogin()
 		if (account) await onMicrosoftLogin(account)
 	} catch (error) {
 		handleSevereError(error)
-	} finally {
-		loginDisabled.value = false
+	}
+}
+
+async function cancelBrowserLogin() {
+	try {
+		await cancelMicrosoftLogin()
+	} catch (error) {
+		handleError(error as Error)
 	}
 }
 
 async function onMicrosoftLogin(account: MinecraftCredential) {
-	loginDisabled.value = true
+	accountBusy.value = true
 	try {
 		await setAccount(account)
 		trackEvent('AccountLogIn')
@@ -1279,7 +1331,7 @@ async function onMicrosoftLogin(account: MinecraftCredential) {
 	} catch (error) {
 		handleSevereError(error)
 	} finally {
-		loginDisabled.value = false
+		accountBusy.value = false
 	}
 }
 
@@ -1435,7 +1487,7 @@ async function loadSavedYggdrasilLogins() {
 async function selectSavedYggdrasilLogin(savedLogin: SavedYggdrasilLogin) {
 	if (loginDisabled.value) return
 
-	loginDisabled.value = true
+	accountBusy.value = true
 	try {
 		const password = await get_yggdrasil_password(savedLogin.api_root, savedLogin.login)
 		if (!password) {
@@ -1450,14 +1502,14 @@ async function selectSavedYggdrasilLogin(savedLogin: SavedYggdrasilLogin) {
 	} catch (error) {
 		handleError(error as Error)
 	} finally {
-		loginDisabled.value = false
+		accountBusy.value = false
 	}
 }
 
 async function removeSavedYggdrasilLogin(savedLogin: SavedYggdrasilLogin) {
 	if (loginDisabled.value) return
 
-	loginDisabled.value = true
+	accountBusy.value = true
 	try {
 		await delete_yggdrasil_password(savedLogin.api_root, savedLogin.login)
 		savedYggdrasilLogins.value = savedYggdrasilLogins.value.filter(
@@ -1473,7 +1525,7 @@ async function removeSavedYggdrasilLogin(savedLogin: SavedYggdrasilLogin) {
 	} catch (error) {
 		handleError(error as Error)
 	} finally {
-		loginDisabled.value = false
+		accountBusy.value = false
 	}
 }
 
@@ -1520,7 +1572,7 @@ async function persistYggdrasilPasswordPreference() {
 async function addYggdrasilAccount() {
 	if (!yggdrasilFormValid.value || loginDisabled.value) return
 
-	loginDisabled.value = true
+	accountBusy.value = true
 	try {
 		const result = (await begin_yggdrasil_login(
 			yggdrasilApiRoot.value.trim(),
@@ -1541,14 +1593,14 @@ async function addYggdrasilAccount() {
 	} catch (error) {
 		handleError(error as Error)
 	} finally {
-		loginDisabled.value = false
+		accountBusy.value = false
 	}
 }
 
 async function selectYggdrasilProfile(profileId: string) {
 	if (!pendingYggdrasilFlowId.value || loginDisabled.value) return
 
-	loginDisabled.value = true
+	accountBusy.value = true
 	try {
 		const account = (await finish_yggdrasil_login(
 			pendingYggdrasilFlowId.value,
@@ -1561,14 +1613,14 @@ async function selectYggdrasilProfile(profileId: string) {
 	} catch (error) {
 		handleError(error as Error)
 	} finally {
-		loginDisabled.value = false
+		accountBusy.value = false
 	}
 }
 
 async function addOfflineAccount() {
 	if (!offlineFormValid.value || loginDisabled.value) return
 
-	loginDisabled.value = true
+	accountBusy.value = true
 	offlineUuidDuplicate.value = false
 	try {
 		const account = await add_offline_user(
@@ -1582,7 +1634,7 @@ async function addOfflineAccount() {
 		offlineUuidDuplicate.value = isDuplicateUuidError(error)
 		if (!offlineUuidDuplicate.value) handleError(error as Error)
 	} finally {
-		loginDisabled.value = false
+		accountBusy.value = false
 	}
 }
 
@@ -1669,11 +1721,16 @@ const unlisten = await process_listener(async (e: { event: string }) => {
 const unlistenDeviceLogin = await listen('minecraft-device-login-requested', () => {
 	minecraftLoginModal.value?.showDeviceLogin()
 })
+const unlistenLoginPhase = await listen<MicrosoftLoginPhaseEvent>(
+	'minecraft-login-phase',
+	({ payload }) => onMicrosoftLoginPhase(payload),
+)
 
 onUnmounted(() => {
 	clearHeadRefreshRetry()
 	unlisten()
 	unlistenDeviceLogin()
+	unlistenLoginPhase()
 })
 
 const messages = defineMessages({
@@ -1966,6 +2023,14 @@ const messages = defineMessages({
 	signInToMinecraft: {
 		id: 'minecraft-account.sign-in',
 		defaultMessage: 'Sign in to Minecraft',
+	},
+	browserLoginWaiting: {
+		id: 'minecraft-login.browser-waiting',
+		defaultMessage: 'Waiting for browser sign-in…',
+	},
+	browserLoginReopen: {
+		id: 'minecraft-login.browser-reopen',
+		defaultMessage: 'Reopen sign-in',
 	},
 	loginTrouble: {
 		id: 'minecraft-login.trouble',

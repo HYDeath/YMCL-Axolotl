@@ -11816,6 +11816,12 @@
 	"minecraft-login.browser": {
 		"message": "Use browser login"
 	},
+	"minecraft-login.browser-reopen": {
+		"message": "Reopen sign-in"
+	},
+	"minecraft-login.browser-waiting": {
+		"message": "Waiting for browser sign-in…"
+	},
 	"minecraft-login.device-code": {
 		"message": "Use device code"
 	},

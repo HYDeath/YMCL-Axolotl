@@ -11833,6 +11833,12 @@
 	"minecraft-login.browser": {
 		"message": "使用浏览器登录"
 	},
+	"minecraft-login.browser-reopen": {
+		"message": "重新打开登录"
+	},
+	"minecraft-login.browser-waiting": {
+		"message": "正在等待浏览器登录…"
+	},
 	"minecraft-login.device-code": {
 		"message": "使用设备代码"
 	},

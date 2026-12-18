@@ -1,5 +1,6 @@
 use crate::api::Result;
-use crate::api::oauth_utils;
+use crate::api::oauth_utils::auth_code_reply;
+use crate::api::oauth_utils::login_attempts::{LoginAttempt, LoginAttempts};
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::time::Duration as StdDuration;
@@ -7,7 +8,7 @@ use tauri::plugin::TauriPlugin;
 use tauri::{Emitter, Manager, Runtime, UserAttentionType};
 use tauri_plugin_opener::OpenerExt;
 use theseus::prelude::*;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     tauri::plugin::Builder::<R>::new("auth")
@@ -16,7 +17,7 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             check_mojang_services,
             set_mojang_auth_use_mirror,
             login,
-            browser_login,
+            cancel_login,
             begin_device_login,
             poll_device_login,
             begin_yggdrasil_login,
@@ -74,18 +75,132 @@ enum MinecraftLoginAlternative {
     DeviceCode,
 }
 
+/// The port of the redirect URI registered for browser sign-in.
+const BROWSER_LOGIN_PORT: u16 = 53682;
+
+static LOGIN_ATTEMPTS: LoginAttempts = LoginAttempts::new();
+
+/// A Microsoft sign-in the user has approved but that is not exchanged yet.
+struct ApprovedLogin {
+    code: String,
+    state: String,
+    flow: minecraft_auth::MinecraftLoginFlow,
+}
+
+enum LoginWindowOutcome {
+    Approved(ApprovedLogin),
+    Alternative(MinecraftLoginAlternative),
+    Closed,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum LoginPhase {
+    Browser,
+    Finishing,
+}
+
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct LoginPhaseEvent {
+    attempt_id: u32,
+    phase: LoginPhase,
+}
+
+/// Signs in to a Microsoft account, resolving to `None` when the user closes
+/// the window, cancels, or continues with a device code instead.
+///
+/// `attempt_id` is echoed in `minecraft-login-phase` events so that the
+/// frontend can ignore the events of an attempt it has already replaced.
 #[tauri::command]
 pub async fn login<R: Runtime>(
     app: tauri::AppHandle<R>,
     trouble_links: MinecraftLoginTroubleLinks,
+    attempt_id: u32,
 ) -> Result<Option<Credentials>> {
+    let attempt = LOGIN_ATTEMPTS.begin().await;
+    let emit_phase = |phase| {
+        app.emit(
+            "minecraft-login-phase",
+            LoginPhaseEvent { attempt_id, phase },
+        )
+    };
+
+    let mut used_browser = false;
+    let approved = match wait_for_login_window(&app, trouble_links, &attempt)
+        .await?
+    {
+        LoginWindowOutcome::Approved(approved) => approved,
+        LoginWindowOutcome::Alternative(MinecraftLoginAlternative::Browser) => {
+            emit_phase(LoginPhase::Browser)?;
+            used_browser = true;
+            match wait_for_browser_login(&app, &attempt).await? {
+                Some(approved) => approved,
+                None => return Ok(None),
+            }
+        }
+        LoginWindowOutcome::Alternative(
+            MinecraftLoginAlternative::DeviceCode,
+        ) => {
+            app.emit("minecraft-device-login-requested", ())?;
+            return Ok(None);
+        }
+        LoginWindowOutcome::Closed => return Ok(None),
+    };
+
+    if !attempt.accept() {
+        return Ok(None);
+    }
+    emit_phase(LoginPhase::Finishing)?;
+
+    let credentials = minecraft_auth::finish_login(
+        &approved.code,
+        &approved.state,
+        approved.flow,
+    )
+    .await?;
+    if used_browser && let Some(main_window) = app.get_webview_window("main") {
+        main_window.set_focus().ok();
+    }
+
+    Ok(Some(credentials))
+}
+
+/// Cancels the Microsoft sign-in that is waiting for the user, whose `login`
+/// call then resolves to `None`. The callback port is free once this returns.
+/// Returns `false` when there was nothing left to cancel.
+#[tauri::command]
+pub async fn cancel_login() -> Result<bool> {
+    Ok(LOGIN_ATTEMPTS.cancel().await)
+}
+
+/// Closes the sign-in window and waits for its label to become available.
+async fn close_login_window<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<()> {
+    let Some(window) = app.get_webview_window("signin") else {
+        return Ok(());
+    };
+    window.close()?;
+    for _ in 0..100 {
+        if app.get_webview_window("signin").is_none() {
+            break;
+        }
+        tokio::time::sleep(StdDuration::from_millis(20)).await;
+    }
+    Ok(())
+}
+
+async fn wait_for_login_window<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    trouble_links: MinecraftLoginTroubleLinks,
+    attempt: &LoginAttempt<'_>,
+) -> Result<LoginWindowOutcome> {
     let flow = minecraft_auth::begin_login().await?;
 
     let start = Utc::now();
 
-    if let Some(window) = app.get_webview_window("signin") {
-        window.close()?;
-    }
+    close_login_window(app).await?;
 
     let (alternative_tx, mut alternative_rx) = mpsc::unbounded_channel();
     let trouble_links =
@@ -134,7 +249,7 @@ pub async fn login<R: Runtime>(
         "#,
     );
     let window = tauri::WebviewWindowBuilder::new(
-        &app,
+        app,
         "signin",
         tauri::WebviewUrl::External(flow.auth_request_uri.parse().map_err(
             |_| {
@@ -173,25 +288,22 @@ pub async fn login<R: Runtime>(
 
     while (Utc::now() - start) < Duration::minutes(10) {
         tokio::select! {
+            _ = attempt.cancellation().cancelled() => break,
             Some(alternative) = alternative_rx.recv() => {
-                window.close()?;
-                return match alternative {
-                    MinecraftLoginAlternative::Browser => browser_login(app).await,
-                    MinecraftLoginAlternative::DeviceCode => {
-                        app.emit("minecraft-device-login-requested", ())?;
-                        Ok(None)
-                    }
-                };
+                close_login_window(app).await?;
+                return Ok(LoginWindowOutcome::Alternative(alternative));
             }
-            _ = tokio::time::sleep(std::time::Duration::from_millis(50)) => {}
+            _ = tokio::time::sleep(StdDuration::from_millis(50)) => {}
         }
 
         if window.title().is_err() {
-            // user closed window, cancelling flow
-            return Ok(None);
+            return Ok(LoginWindowOutcome::Closed);
         }
 
-        let callback_url = window.url()?;
+        // The window can close between the two calls; the next round sees it.
+        let Ok(callback_url) = window.url() else {
+            continue;
+        };
         if callback_url
             .as_str()
             .starts_with("https://login.live.com/oauth20_desktop.srf")
@@ -209,83 +321,47 @@ pub async fn login<R: Runtime>(
                     )
                     .as_error()
                 })?;
-            window.close()?;
-            let val = minecraft_auth::finish_login(&code, &state, flow).await?;
-
-            return Ok(Some(val));
+            close_login_window(app).await?;
+            return Ok(LoginWindowOutcome::Approved(ApprovedLogin {
+                code: code.into_owned(),
+                state,
+                flow,
+            }));
         }
     }
 
-    window.close()?;
-    Ok(None)
+    close_login_window(app).await?;
+    Ok(LoginWindowOutcome::Closed)
 }
 
-#[tauri::command]
-pub async fn browser_login<R: Runtime>(
-    app: tauri::AppHandle<R>,
-) -> Result<Option<Credentials>> {
-    let (listen_socket_tx, listen_socket) = oneshot::channel();
-	let mut listener_tasks = tokio::task::JoinSet::new();
-	listener_tasks.spawn(
-		oauth_utils::auth_code_reply::listen_fixed_loopback(53682, listen_socket_tx),
-	);
-	listen_socket.await.map_err(|_| {
-		theseus::ErrorKind::OtherError(
-			"Browser sign-in listener stopped before it was ready".into(),
-		)
-		.as_error()
-	})??;
-
+async fn wait_for_browser_login<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    attempt: &LoginAttempt<'_>,
+) -> Result<Option<ApprovedLogin>> {
     let flow = minecraft_auth::begin_browser_login().await?;
-    if let Err(error) =
-        app.opener().open_url(&flow.auth_request_uri, None::<&str>)
-    {
-		return Err(crate::api::TheseusSerializableError::Theseus(
-            theseus::ErrorKind::OtherError(format!(
-                "Failed to open browser sign-in: {error}"
-            ))
-            .into(),
-        ));
-    }
+    let reply = auth_code_reply::wait_for_fixed_loopback_reply(
+        BROWSER_LOGIN_PORT,
+        flow.state.clone(),
+        StdDuration::from_secs(10 * 60),
+        attempt.cancellation(),
+        || {
+            app.opener()
+                .open_url(&flow.auth_request_uri, None::<&str>)
+                .map_err(|error| {
+                    theseus::ErrorKind::OtherError(format!(
+                        "Failed to open browser sign-in: {error}"
+                    ))
+                    .into()
+                })
+        },
+    )
+    .await?;
 
-	let auth_code = tokio::time::timeout(
-		StdDuration::from_secs(10 * 60),
-		listener_tasks.join_next(),
-	)
-	.await
-	.map_err(|_| {
-		theseus::ErrorKind::OtherError("Browser sign-in timed out".into())
-			.as_error()
-	})?
-	.ok_or_else(|| {
-		theseus::ErrorKind::OtherError(
-			"Browser sign-in listener is unavailable".into(),
-		)
-		.as_error()
-	})?;
-    let auth_code = auth_code.map_err(|error| {
-        theseus::ErrorKind::OtherError(format!(
-            "Browser sign-in listener stopped unexpectedly: {error}"
-        ))
-        .as_error()
-    })?;
-    let Some(reply) = auth_code? else {
-        return Ok(None);
-    };
-
-    let state = reply.state.ok_or_else(|| {
-        theseus::ErrorKind::InputError(
-            "Microsoft sign-in response did not include state".into(),
-        )
-        .as_error()
-    })?;
-    let credentials =
-        minecraft_auth::finish_login(&reply.code, &state, flow).await?;
-    if let Some(main_window) = app.get_webview_window("main") {
-        main_window.set_focus().ok();
-    }
-
-    Ok(Some(credentials))
+    Ok(reply.map(|reply| ApprovedLogin {
+        code: reply.code,
+        state: flow.state.clone(),
+        flow,
+    }))
 }
 
 #[tauri::command]

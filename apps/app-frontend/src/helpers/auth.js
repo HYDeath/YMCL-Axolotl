@@ -37,12 +37,16 @@ export async function check_mojang_services() {
  * @property {string} verification_uri - The URL to go to complete the flow.
  * @property {string} user_code - The code to enter on the verification_uri page.
  */
-export async function login(troubleLinks) {
-	return await invoke('plugin:auth|login', { troubleLinks })
+export async function login(troubleLinks, attemptId) {
+	return await invoke('plugin:auth|login', { troubleLinks, attemptId })
 }
 
-export async function browser_login() {
-	return await invoke('plugin:auth|browser_login')
+/**
+ * Cancels the Microsoft sign-in that is waiting for the user.
+ * @returns {Promise<boolean>} Whether there was still something to cancel
+ */
+export async function cancel_login() {
+	return await invoke('plugin:auth|cancel_login')
 }
 
 export async function begin_device_login() {
