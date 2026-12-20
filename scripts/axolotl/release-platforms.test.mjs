@@ -18,6 +18,7 @@ import {
 
 const version = '1.9.7-beta.10'
 const tag = `v${version}`
+const repository = process.env.GITHUB_REPOSITORY ?? 'HYDeath/YMCL-Axolotl'
 const signature = Buffer.from('test signature').toString('base64')
 const bytes = Buffer.from('test release binary')
 const sha256 = createHash('sha256').update(bytes).digest('hex')
@@ -33,7 +34,7 @@ const artifacts = [[`YMCL_${version}_x64-setup.nsis.zip`, ['windows-x86_64']]].m
 		signature,
 		size: bytes.length,
 		sha256,
-		downloadUrl: `https://github.com/mcyudream/YMCL-Axolotl/releases/download/${tag}/${filename}`,
+		downloadUrl: `https://github.com/${repository}/releases/download/${tag}/${filename}`,
 	}),
 )
 const release = {
@@ -43,7 +44,7 @@ const release = {
 	notes: 'Release notes.',
 	publishedAt: '1793577600000',
 	forceUpdate: false,
-	externalUrl: `https://github.com/mcyudream/YMCL-Axolotl/releases/tag/${tag}`,
+	externalUrl: `https://github.com/${repository}/releases/tag/${tag}`,
 	artifacts,
 }
 
@@ -319,7 +320,7 @@ test('portable downloads register the versioned GitHub URL without a second larg
 		targetPlatforms: [],
 		size: 390_923_099,
 		sha256: 'b'.repeat(64),
-		downloadUrl: `https://github.com/mcyudream/YMCL-Axolotl/releases/download/${tag}/YMCL_${version}_x64_portable.zip`,
+		downloadUrl: `https://github.com/${repository}/releases/download/${tag}/YMCL_${version}_x64_portable.zip`,
 	}
 	const value = { ...release, artifacts: [...artifacts, portable] }
 	const mock = platformMock()

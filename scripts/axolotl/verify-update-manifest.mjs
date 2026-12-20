@@ -9,7 +9,7 @@ if (!manifestPath || !expectedVersion || !['github', 'cnb'].includes(source)) {
 
 const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'))
 
-const repository = (process.env.GITHUB_REPOSITORY ?? 'mcyudream/YMCL-Axolotl').toLowerCase()
+const repository = (process.env.GITHUB_REPOSITORY ?? 'HYDeath/YMCL-Axolotl').toLowerCase()
 
 if (manifest.version !== expectedVersion) {
 	throw new Error(`Manifest version ${manifest.version} does not match ${expectedVersion}`)

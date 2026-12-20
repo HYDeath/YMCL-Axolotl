@@ -45,7 +45,7 @@ export async function prepareRelease(catalog, release, tag, signaturesDirectory)
 	}
 	if (!Array.isArray(catalog.artifacts) || !catalog.artifacts.length)
 		throw new Error('No release artifacts')
-	const repository = process.env.GITHUB_REPOSITORY ?? 'mcyudream/YMCL-Axolotl'
+	const repository = process.env.GITHUB_REPOSITORY ?? 'HYDeath/YMCL-Axolotl'
 	const assetsPrefix = `https://github.com/${repository}/releases/download/${tag}/`
 	const targets = new Set()
 	const filenames = new Set()

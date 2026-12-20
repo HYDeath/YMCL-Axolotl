@@ -10,6 +10,7 @@ test('Windows updates and website downloads can publish without Linux or macOS a
 	try {
 		const version = '2.1.0'
 		const tag = `v${version}`
+		const repository = process.env.GITHUB_REPOSITORY ?? 'HYDeath/YMCL-Axolotl'
 		const archive = `YMCL_${version}_x64-setup.nsis.zip`
 		const signature = Buffer.from('signed Windows updater test fixture').toString('base64')
 		const names = [archive, `${archive}.sig`, `YMCL_${version}_x64_modern-setup.exe`]
@@ -18,7 +19,7 @@ test('Windows updates and website downloads can publish without Linux or macOS a
 			body: 'Release notes',
 			assets: names.map((name) => ({
 				name,
-				browser_download_url: `https://github.com/mcyudream/YMCL-Axolotl/releases/download/${tag}/${name}`,
+				browser_download_url: `https://github.com/${repository}/releases/download/${tag}/${name}`,
 			})),
 		}
 		const releasePath = join(directory, 'release.json')
