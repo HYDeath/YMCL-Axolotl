@@ -47,7 +47,7 @@ for (const root of roots) {
 const tauriConfig = JSON.parse(await readFile('apps/app/tauri.conf.json', 'utf8'))
 const frontendConfig = await readFile('apps/app-frontend/src/config.ts', 'utf8')
 const requiredInvariants = [
-	['product name', tauriConfig.productName === 'YMCL'],
+	['product name', tauriConfig.productName === '璇玑之境'],
 	['bundle identifier', tauriConfig.identifier === 'red.ghs.axolotl'],
 	[
 		'deep-link scheme',

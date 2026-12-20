@@ -119,8 +119,12 @@ fn update_manifest_endpoint(update_base: Option<String>) -> Result<Url> {
     let url = if let Some(base) = resolve_update_base(update_base) {
         format!("{base}/manifest")
     } else {
-        std::env::var("YMCL_UPDATE_LATEST_URL")
-            .unwrap_or_else(|_| format!("{}/api/plugins/ymcl-content/v1/update/manifest", publisher_origin()))
+        std::env::var("YMCL_UPDATE_LATEST_URL").unwrap_or_else(|_| {
+            format!(
+                "{}/api/plugins/ymcl-content/v1/update/manifest",
+                publisher_origin()
+            )
+        })
     };
     Url::parse(url.trim().trim_end_matches('/')).map_err(|error| {
         theseus::Error::from(theseus::ErrorKind::OtherError(error.to_string()))
@@ -132,8 +136,12 @@ fn update_versions_endpoint(update_base: Option<String>) -> String {
     if let Some(base) = resolve_update_base(update_base) {
         return format!("{base}/versions");
     }
-    std::env::var("YMCL_UPDATE_VERSIONS_URL")
-        .unwrap_or_else(|_| format!("{}/api/plugins/ymcl-content/v1/update/versions", publisher_origin()))
+    std::env::var("YMCL_UPDATE_VERSIONS_URL").unwrap_or_else(|_| {
+        format!(
+            "{}/api/plugins/ymcl-content/v1/update/versions",
+            publisher_origin()
+        )
+    })
 }
 
 fn update_site_origin(update_base: Option<String>) -> String {

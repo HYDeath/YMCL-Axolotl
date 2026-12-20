@@ -11,6 +11,7 @@ const localePairs = [
 
 const failures = []
 const allowedUntranslatedMessages = new Set([
+	'QQ',
 	'Chaos Cubed',
 	'MINECON Earth 2017',
 	'Modrinth',
