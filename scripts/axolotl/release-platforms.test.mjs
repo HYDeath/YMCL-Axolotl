@@ -75,10 +75,12 @@ async function withUploadServer(handler, run) {
 test('multipart uploads retry resets and transient HTTP failures without losing file data', async () => {
 	const directory = await mkdtemp(join(tmpdir(), 'ymcl-upload-transport-test-'))
 	try {
-		const file = join(directory, 'binary; "quoted".zip')
+		// Windows cannot create a filename containing a literal double quote.
+		// A semicolon still exercises the multipart quoting path on every OS.
+		const file = join(directory, 'binary;quoted.zip')
 		await writeFile(file, bytes)
 		const body = new FormData()
-		body.append('file', new Blob([bytes]), 'binary; "quoted".zip')
+		body.append('file', new Blob([bytes]), 'binary;quoted.zip')
 		body.append('id', 'test-artifact')
 		body.append('signature', signature)
 		let requests = 0
@@ -88,7 +90,7 @@ test('multipart uploads retry resets and transient HTTP failures without losing 
 				assert.equal(request.headers['x-api-key'], 'test-upload-key')
 				assert.equal(uploaded.get('id'), 'test-artifact')
 				assert.equal(uploaded.get('signature'), signature)
-				assert.equal(uploaded.get('file').name, 'binary; "quoted".zip')
+				assert.equal(uploaded.get('file').name, 'binary;quoted.zip')
 				assert.deepEqual(Buffer.from(await uploaded.get('file').arrayBuffer()), bytes)
 				if (requests === 1) request.socket.destroy()
 				else response.writeHead(requests === 2 ? 503 : 200).end('{"uploaded":true}')

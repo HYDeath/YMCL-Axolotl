@@ -70,7 +70,10 @@ test('normal frontend builds remain checked and do not refresh remote source dat
 	const { scripts } = JSON.parse(
 		await readFile(join(root, 'apps/app-frontend/package.json'), 'utf8'),
 	)
-	assert.match(scripts.build, /vue-tsc --noEmit/)
+	// Keep the build contract explicit while allowing the type-check command to
+	// live in its own script, which is also reused by the test task.
+	assert.match(scripts.build, /(?:vue-tsc --noEmit|pnpm run tsc:check)/)
+	assert.match(scripts['tsc:check'], /vue-tsc --noEmit/)
 	assert.match(scripts.build, /vite build/)
 	assert.doesNotMatch(scripts.build, /contributors:sync/)
 	assert.match(scripts['contributors:sync'], /sync-contributors\.mjs/)
@@ -426,8 +429,9 @@ test('production update defaults consistently use the YuDream platform', async (
 	const base = 'https://www.yudream.online/api/plugins/ymcl-content/v1/update'
 	assert.ok(production.includes(`VITE_YMCL_UPDATE_URL=${base}`))
 	assert.equal(tauri.plugins.updater.endpoints[0], `${base}/latest?channel=beta`)
-	assert.ok(updater.includes(`${base}/manifest`))
-	assert.ok(updater.includes(`${base}/versions`))
+	assert.ok(updater.includes('unwrap_or("https://www.yudream.online")'))
+	assert.ok(updater.includes('/api/plugins/ymcl-content/v1/update/manifest'))
+	assert.ok(updater.includes('/api/plugins/ymcl-content/v1/update/versions'))
 })
 
 test('release restores download and resource caches before preparation', async () => {

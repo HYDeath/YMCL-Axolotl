@@ -166,12 +166,12 @@ test('a restored Blockbench resource cache skips npm install and bundling', asyn
 	})
 	let installs = 0
 	const execute = async (_command, args, _cwd, environment) => {
-		if (args[0] === 'ci') {
+		if (args.includes('ci')) {
 			installs++
 			assert.ok(args.includes('--prefer-offline'))
 			assert.ok(!args.includes('--ignore-scripts'))
 			assert.deepEqual(environment, { ELECTRON_SKIP_BINARY_DOWNLOAD: '1' })
-		} else if (args[0].endsWith('.mjs')) {
+		} else if (args.some((arg) => arg.endsWith('.mjs'))) {
 			const resources = join(root, 'apps/app/resources/blockbench-skin')
 			await mkdir(join(resources, 'dist'), { recursive: true })
 			await writeFile(join(resources, 'index.html'), 'html')
