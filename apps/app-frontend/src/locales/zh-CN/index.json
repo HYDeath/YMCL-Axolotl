@@ -9784,6 +9784,12 @@
 	"app.ymcl.join.title": {
 		"message": "加入服务器"
 	},
+	"app.ymcl.landing.offline.launch": {
+		"message": "直接启动"
+	},
+	"app.ymcl.landing.offline.notice": {
+		"message": "官网暂时连不上，仍可进入「{server}」，进服后请输入游戏密码。"
+	},
 	"app.ymcl.landing.transfer.available": {
 		"message": "下载后即可开始"
 	},

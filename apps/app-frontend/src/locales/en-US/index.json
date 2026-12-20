@@ -9767,6 +9767,12 @@
 	"app.ymcl.join.title": {
 		"message": "Join server"
 	},
+	"app.ymcl.landing.offline.launch": {
+		"message": "Launch anyway"
+	},
+	"app.ymcl.landing.offline.notice": {
+		"message": "The website is unreachable right now. You can still enter {server}; use your game password in the server."
+	},
 	"app.ymcl.landing.transfer.available": {
 		"message": "Download to start playing"
 	},

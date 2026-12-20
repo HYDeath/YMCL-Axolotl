@@ -993,8 +993,8 @@ fn unchanged(pack_state: &MipPackState, reason: &str) -> YmclUpdateCheck {
 /// Authoritative pre-launch step (MIP appendix B.3 / WF-5): a MIP-managed
 /// instance is brought to the binding's target version before the game
 /// starts. The probe is time-boxed so an unreachable adapter costs seconds,
-/// not minutes; an actual update download runs to completion. Errors are
-/// returned for the launch path to log and launch the local state anyway.
+/// not minutes; an actual update download runs to completion. A site that is
+/// down launches the local state as-is; any other error blocks the launch.
 pub async fn pre_launch_update(instance_id: &str) -> crate::Result<()> {
     let dir = crate::api::instance::get_full_path(instance_id).await?;
     super::apply::recover(&dir)?;
@@ -1004,7 +1004,14 @@ pub async fn pre_launch_update(instance_id: &str) -> crate::Result<()> {
     )
     .await
     {
-        Ok(result) => result?,
+        Ok(Ok(probe)) => probe,
+        Ok(Err(error)) if error.is_site_unavailable() => {
+            tracing::warn!(
+                "MIP pre-launch check is unavailable ({error}); launching local state as-is"
+            );
+            return Ok(());
+        }
+        Ok(Err(error)) => return Err(error),
         Err(_) => {
             tracing::warn!(
                 "MIP pre-launch check timed out; launching local state as-is"

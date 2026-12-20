@@ -895,10 +895,7 @@ async fn refresh_session_locked(
         if is_host_auth_rejection(&error) {
             return error;
         }
-        crate::ErrorKind::OtherError(format!(
-            "Refresh request to {endpoint} failed: {error}"
-        ))
-        .into()
+        error.with_context(format!("Refresh request to {endpoint} failed"))
     })?;
     let value: serde_json::Value =
         serde_json::from_slice(&bytes).map_err(|error| {
@@ -1300,6 +1297,23 @@ pub async fn ensure_session(
             Ok(Some(session))
         }
         Err(error) => Err(error),
+    }
+}
+
+/// The session to show the player as signed in. Unlike [`ensure_session`], an
+/// expired token that cannot be renewed because the site is down still counts:
+/// an outage must not look like a sign-out.
+pub async fn displayed_session(
+    domain_id: &str,
+) -> crate::Result<Option<YmclStoredSession>> {
+    match ensure_session(domain_id).await {
+        Err(error) if error.is_site_unavailable() => {
+            tracing::warn!(
+                "Keeping the stored session for {domain_id} while its site is unavailable: {error}"
+            );
+            get_session(domain_id).await
+        }
+        result => result,
     }
 }
 

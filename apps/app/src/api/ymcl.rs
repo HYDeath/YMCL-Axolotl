@@ -278,7 +278,7 @@ pub fn ymcl_simple_mode_unlock(
 pub async fn ymcl_session_get(
     domain_id: String,
 ) -> Result<Option<YmclStoredSession>> {
-    Ok(auth::ensure_session(&domain_id).await?)
+    Ok(auth::displayed_session(&domain_id).await?)
 }
 
 // Username + password login against the domain's host endpoint

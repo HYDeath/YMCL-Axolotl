@@ -17,6 +17,9 @@ use tokio::sync::Mutex;
 use url::Url;
 use uuid::Uuid;
 
+/// How long a launch waits for the account site before it counts as down.
+const LAUNCH_REQUEST_TIMEOUT: StdDuration = StdDuration::from_secs(10);
+
 const PENDING_LOGIN_LIFETIME: StdDuration = StdDuration::from_secs(600);
 
 static PENDING_LOGINS: LazyLock<Mutex<HashMap<Uuid, PendingYggdrasilLogin>>> =
@@ -369,8 +372,26 @@ pub async fn refresh_yggdrasil_credentials(
             "accessToken": credentials.access_token,
             "clientToken": account.client_token,
         }))
+        .timeout(LAUNCH_REQUEST_TIMEOUT)
         .send()
-        .await?;
+        .await;
+    let response = match response {
+        Ok(response) if !response.status().is_server_error() => response,
+        // The site being down says nothing about the token, so keep the saved
+        // login for a moment instead of blocking the launch.
+        unavailable => {
+            let reason = match unavailable {
+                Ok(response) => format!("HTTP {}", response.status()),
+                Err(error) => error.to_string(),
+            };
+            tracing::warn!(
+                "Yggdrasil token validation for {} is unavailable ({reason}); keeping the saved login",
+                account.server_name
+            );
+            credentials.expires = Utc::now() + Duration::minutes(1);
+            return persist_refreshed_credentials(credentials, exec).await;
+        }
+    };
 
     if response.status().is_success() {
         credentials.expires = Utc::now() + Duration::minutes(5);
@@ -586,6 +607,82 @@ pub async fn fetch_yggdrasil_metadata(
         server_name,
         raw,
     })
+}
+
+fn metadata_cache_path(
+    cache_dir: &std::path::Path,
+    api_root: &str,
+) -> std::path::PathBuf {
+    cache_dir.join(format!("{}.json", sha1_smol::Sha1::from(api_root).digest()))
+}
+
+/// Fetches the metadata handed to authlib-injector at launch, remembering the
+/// last good copy in `cache_dir`.
+///
+/// When the skin site cannot be reached the cached copy is used instead, so
+/// the game still starts: the server then cannot verify the session and falls
+/// back to the game password, which is the intended degraded behaviour.
+pub async fn fetch_yggdrasil_metadata_for_launch(
+    api_root: &str,
+    cache_dir: &std::path::Path,
+) -> crate::Result<YggdrasilMetadata> {
+    let normalized = normalize_api_root(api_root)?;
+    let cache_path = metadata_cache_path(cache_dir, &normalized);
+    let fetched = match tokio::time::timeout(
+        LAUNCH_REQUEST_TIMEOUT,
+        fetch_yggdrasil_metadata(&normalized),
+    )
+    .await
+    {
+        Ok(result) => result,
+        Err(_) => Err(ErrorKind::NetworkError(format!(
+            "{normalized} did not answer in time"
+        ))
+        .as_error()),
+    };
+    match fetched {
+        Ok(metadata) => {
+            if let Err(error) = crate::util::io::create_dir_all(cache_dir).await
+            {
+                tracing::warn!(
+                    "Unable to create the Yggdrasil metadata cache: {error}"
+                );
+            } else if let Err(error) =
+                crate::util::io::write(&cache_path, metadata.raw.as_bytes())
+                    .await
+            {
+                tracing::warn!(
+                    "Unable to cache Yggdrasil metadata for {normalized}: {error}"
+                );
+            }
+            Ok(metadata)
+        }
+        Err(error) => {
+            let cached = crate::util::io::read(&cache_path)
+                .await
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+                .filter(|raw| {
+                    serde_json::from_str::<serde_json::Value>(raw).is_ok()
+                });
+            let Some(raw) = cached else {
+                return Err(error);
+            };
+            tracing::warn!(
+                "Yggdrasil metadata for {normalized} is unavailable ({error}); launching with the cached copy"
+            );
+            let server_name = serde_json::from_str::<MetadataDocument>(&raw)
+                .ok()
+                .and_then(|document| document.meta.server_name)
+                .filter(|name| !name.trim().is_empty())
+                .unwrap_or_else(|| normalized.clone());
+            Ok(YggdrasilMetadata {
+                api_root: normalized,
+                server_name,
+                raw,
+            })
+        }
+    }
 }
 
 pub fn normalize_api_root(api_root: &str) -> crate::Result<String> {
@@ -856,6 +953,70 @@ mod tests {
         credentials.expires = Utc::now() - Duration::minutes(1);
         credentials.upsert(pool).await.unwrap();
         credentials
+    }
+
+    #[tokio::test]
+    async fn launch_metadata_falls_back_to_the_cached_copy() {
+        let cache = tempfile::tempdir().unwrap();
+        let api_root = "http://127.0.0.1:9/api/plugins/authlib-injector";
+        assert!(
+            fetch_yggdrasil_metadata_for_launch(api_root, cache.path())
+                .await
+                .is_err(),
+            "without a cached copy an unreachable site must fail the launch"
+        );
+
+        let raw =
+            r#"{"meta":{"serverName":"Test Site"},"signaturePublickey":"key"}"#;
+        std::fs::write(metadata_cache_path(cache.path(), api_root), raw)
+            .unwrap();
+        let metadata = fetch_yggdrasil_metadata_for_launch(
+            &format!("{api_root}/"),
+            cache.path(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(metadata.api_root, api_root);
+        assert_eq!(metadata.server_name, "Test Site");
+        assert_eq!(metadata.raw, raw);
+    }
+
+    async fn unavailable_site(reply: &'static str) -> String {
+        let listener =
+            tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let root = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut socket, _)) = listener.accept().await {
+                let mut buffer = [0; 4096];
+                let _ = socket.read(&mut buffer).await;
+                let _ = socket.write_all(reply.as_bytes()).await;
+            }
+        });
+        root
+    }
+
+    #[tokio::test]
+    async fn an_unavailable_site_keeps_the_saved_login() {
+        let refused = "http://127.0.0.1:9".to_string();
+        let bad_gateway = unavailable_site(
+            "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let dropped = unavailable_site("").await;
+        for root in [refused, bad_gateway, dropped] {
+            let pool = pool().await;
+            let mut credentials =
+                expired_account(&pool, &root, Uuid::new_v4()).await;
+            refresh_yggdrasil_credentials(&mut credentials, &pool)
+                .await
+                .unwrap();
+            assert_eq!(credentials.access_token, "old-access");
+            assert!(credentials.expires > Utc::now());
+            assert!(
+                credentials.expires <= Utc::now() + Duration::minutes(1),
+                "the login must be checked again soon"
+            );
+        }
     }
 
     #[tokio::test]

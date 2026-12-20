@@ -54,6 +54,7 @@ import { domainHomeErrorKind } from './domain-home-error'
 import { canJoinInstance, inspectDomainHomeServer } from './domain-home-inspection'
 import { useDomainHomeSession } from './domain-home-session'
 import DomainHomeServerPicker from './DomainHomeServerPicker.vue'
+import { isSiteOutage, type LastJoin, readLastJoin, writeLastJoin } from './offline-join'
 import { AUTO_LINE, joinAddress, readLinePreference, writeLinePreference } from './server-lines'
 
 const props = defineProps<{ featuredServerId: string; preview?: boolean }>()
@@ -102,6 +103,7 @@ const lineProbing = ref(false)
 const lineUnreachable = ref(false)
 let lineRevision = 0
 const errorDetails = ref({ server: '', message: '' })
+const lastJoin = ref<LastJoin | null>(null)
 const operationScope = computed(() => ({
 	domainId: store.activeDomainId,
 	userId: store.session?.session.user_id ?? null,
@@ -116,6 +118,13 @@ const error = computed(
 		requestError.value ||
 		(!launched.value && task.value?.result?.ok === false ? task.value.result.error : ''),
 )
+/** The join to repeat while the site is down; null whenever the site can still decide. */
+const offlineJoin = computed(() => {
+	const join = lastJoin.value
+	if (!join || props.preview || store.loginRequired || launched.value) return null
+	if (server.value && server.value.serverId !== join.serverId) return null
+	return isSiteOutage(loadError.value) || isSiteOutage(requestError.value) ? join : null
+})
 let generation = 0
 let contextRevision = 0
 let disposed = false
@@ -173,6 +182,12 @@ const messages = defineMessages({
 		id: 'app.ymcl.landing.transfer.enhanced',
 		defaultMessage: 'Download the enhanced vanilla pack',
 	},
+	offlineNotice: {
+		id: 'app.ymcl.landing.offline.notice',
+		defaultMessage:
+			'The website is unreachable right now. You can still enter {server}; use your game password in the server.',
+	},
+	offlineLaunch: { id: 'app.ymcl.landing.offline.launch', defaultMessage: 'Launch anyway' },
 	download: { id: 'app.ymcl.landing.install-join', defaultMessage: 'Install and join' },
 	update: { id: 'app.ymcl.landing.update-join', defaultMessage: 'Update and join' },
 	launch: { id: 'app.ymcl.landing.launch', defaultMessage: 'Launch and join' },
@@ -574,11 +589,49 @@ async function execute() {
 		)
 		if (!address) throw new Error(formatMessage(messages.addressMissing))
 		await run(targetInstance, address)
+		const directAddress = joinAddress(
+			null,
+			chosenLine,
+			next.mc_address?.trim() || server.value?.primaryAddress,
+		)
+		if (sameContext() && directAddress) {
+			lastJoin.value = {
+				serverId: selectedId,
+				serverName: server.value.name,
+				instanceId: targetInstance,
+				address: directAddress,
+			}
+			writeLastJoin(localStorage, domainId, userId ?? null, lastJoin.value)
+		}
 		if (sameContext()) launched.value = true
 	} catch (cause) {
 		if (sameContext()) requestError.value = ymclErrorMessage(cause)
 	} finally {
 		if (sameContext()) {
+			executing.value = false
+			launching.value = false
+		}
+	}
+}
+
+/** Starts the installed game against the last known address, without asking the site. */
+async function launchOffline() {
+	const join = offlineJoin.value
+	if (!join || busy.value) return
+	const revision = contextRevision
+	const current = () => !disposed && contextRevision === revision
+	executing.value = true
+	launching.value = true
+	requestError.value = ''
+	try {
+		const running = await get_by_instance_id(join.instanceId)
+		if (!current()) return
+		if (!running.length) await run(join.instanceId, join.address)
+		if (current()) launched.value = true
+	} catch (cause) {
+		if (current()) requestError.value = ymclErrorMessage(cause)
+	} finally {
+		if (current()) {
 			executing.value = false
 			launching.value = false
 		}
@@ -684,6 +737,11 @@ watch(
 		executing.value = false
 		launching.value = false
 		checking.value = false
+		lastJoin.value = readLastJoin(
+			localStorage,
+			store.activeDomainId,
+			store.session?.session.user_id ?? null,
+		)
 		void inspect()
 		void loadLines()
 	},
@@ -967,6 +1025,19 @@ onUnmounted(() => {
 				</div>
 			</div>
 			<div
+				v-if="!busy && offlineJoin"
+				class="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-3"
+			>
+				<p class="m-0 min-w-0 flex-1 text-sm text-white/80">
+					{{ formatMessage(messages.offlineNotice, { server: offlineJoin.serverName }) }}
+				</p>
+				<ButtonStyled size="large" color="brand">
+					<button type="button" class="join-button" @click="launchOffline">
+						<PlayIcon />{{ formatMessage(messages.offlineLaunch) }}
+					</button>
+				</ButtonStyled>
+			</div>
+			<div
 				v-if="!busy"
 				class="mt-3 flex shrink-0 flex-wrap items-center justify-between gap-x-5 gap-y-3"
 			>
@@ -1058,8 +1129,30 @@ onUnmounted(() => {
 				formatMessage(messages.checking)
 			}}
 		</p>
-		<div v-else-if="loadError" class="flex items-center justify-between gap-4">
-			<p class="m-0 text-sm text-white/60">{{ formatMessage(messages.serverError) }}</p>
+		<p
+			v-else-if="loadError && (launching || launched)"
+			class="m-0 flex items-center gap-2 text-sm text-white/80"
+			role="status"
+		>
+			<SpinnerIcon v-if="launching" class="size-4 animate-spin motion-reduce:animate-none" />
+			<span v-else class="size-2 shrink-0 rounded-full bg-green" />
+			{{ formatMessage(launching ? messages.launching : messages.launched) }}
+		</p>
+		<div v-else-if="loadError" class="flex flex-wrap items-center justify-between gap-4">
+			<p class="m-0 min-w-0 flex-1 text-sm" :class="requestError ? 'text-orange' : 'text-white/60'">
+				{{
+					requestError
+						? requestError
+						: offlineJoin
+							? formatMessage(messages.offlineNotice, { server: offlineJoin.serverName })
+							: formatMessage(messages.serverError)
+				}}
+			</p>
+			<ButtonStyled v-if="offlineJoin" size="large" color="brand">
+				<button type="button" class="join-button" @click="launchOffline">
+					<PlayIcon />{{ formatMessage(messages.offlineLaunch) }}
+				</button>
+			</ButtonStyled>
 			<ButtonStyled type="outlined"
 				><button type="button" @click="refresh">
 					<RefreshCwIcon />{{ formatMessage(messages.retry) }}

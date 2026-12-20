@@ -251,6 +251,27 @@ impl Error {
         self
     }
 
+    /// True when the remote site could not answer at all: unreachable, dropped
+    /// mid-request, or failing with a server error. Rejections (4xx), bad
+    /// payloads and local failures are not included.
+    pub(crate) fn is_site_unavailable(&self) -> bool {
+        match self.raw.as_ref() {
+            ErrorKind::FetchError(error) => {
+                !error.is_builder()
+                    && !error.is_decode()
+                    && error
+                        .status()
+                        .is_none_or(|status| status.is_server_error())
+            }
+            ErrorKind::NetworkError(_) | ErrorKind::ApiIsDownError(_) => true,
+            ErrorKind::HttpError { status, .. } => *status >= 500,
+            ErrorKind::LabrinthError(error) => {
+                error.status.is_some_and(|status| status >= 500)
+            }
+            _ => false,
+        }
+    }
+
     /// Returns a user-facing message for this error, replacing raw database
     /// errors that are meaningless to end users with an actionable hint.
     ///
@@ -320,6 +341,32 @@ pub type Result<T> = core::result::Result<T, Error>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_outages_count_as_an_unavailable_site() {
+        let http = |status| {
+            ErrorKind::HttpError {
+                status,
+                method: "GET".to_string(),
+                url: "https://domain.test/servers".to_string(),
+            }
+            .as_error()
+        };
+        assert!(http(502).is_site_unavailable());
+        assert!(
+            ErrorKind::NetworkError("reset".to_string())
+                .as_error()
+                .with_context("Refresh request failed")
+                .is_site_unavailable()
+        );
+        assert!(!http(401).is_site_unavailable());
+        assert!(!http(404).is_site_unavailable());
+        assert!(
+            !ErrorKind::InputError("bad manifest".to_string())
+                .as_error()
+                .is_site_unavailable()
+        );
+    }
 
     #[test]
     fn missing_migration_is_explained_as_a_downgrade() {
