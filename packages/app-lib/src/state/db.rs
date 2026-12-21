@@ -586,6 +586,46 @@ async fn connect_app_db(db_path: &Path) -> crate::Result<Pool<Sqlite>> {
     open_migrated_app_db(db_path).await
 }
 
+// A Windows build added two independent mod-side tables. Recognise only its
+// exact applied migration. Never install a placeholder on a fresh database.
+async fn run_app_migrations(pool: &Pool<Sqlite>) -> crate::Result<()> {
+    const VERSION: i64 = 20261123120000;
+    match MIGRATOR.run(pool).await {
+        Err(sqlx::migrate::MigrateError::VersionMissing(VERSION)) => {}
+        result => return Ok(result?),
+    }
+    let checksum: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT checksum FROM _sqlx_migrations WHERE version = ? AND success = 1
+         AND description = 'mod-sides'
+         AND hex(checksum) = '45CBD5EDAE35393CC8343428CF961A241A5971CFE1B699BA03AAFD1F15CA6C67203A3BC0E71F3F025BCC225E1B01C26B'
+         AND (SELECT count(*) FROM sqlite_master WHERE type='table'
+              AND name IN ('mod_side_overrides','mod_side_detections')) = 2",
+    )
+    .bind(VERSION)
+    .fetch_optional(pool)
+    .await?;
+    let Some(checksum) = checksum else {
+        return Err(sqlx::migrate::MigrateError::VersionMissing(VERSION).into());
+    };
+    let mut migrations = MIGRATOR.migrations.to_vec();
+    migrations.push(Migration {
+        version: VERSION,
+        description: "mod-sides".into(),
+        migration_type: sqlx::migrate::MigrationType::Simple,
+        sql: "SELECT RAISE(ABORT, 'Expected existing mod-sides migration')"
+            .into(),
+        checksum: checksum.into(),
+        no_tx: false,
+    });
+    Migrator {
+        migrations: migrations.into(),
+        ..Migrator::DEFAULT
+    }
+    .run(pool)
+    .await?;
+    Ok(())
+}
+
 async fn open_migrated_app_db(db_path: &Path) -> crate::Result<Pool<Sqlite>> {
     let pool = open_app_db_pool(db_path).await?;
 
@@ -605,7 +645,7 @@ async fn open_migrated_app_db(db_path: &Path) -> crate::Result<Pool<Sqlite>> {
     reconcile_existing_proxy_config_migration(&pool).await?;
     reconcile_existing_content_favorites_migration(&pool).await?;
     reconcile_pending_instance_content_ownership_duplicates(&pool).await?;
-    MIGRATOR.run(&pool).await?;
+    run_app_migrations(&pool).await?;
     record_current_app_version(&pool).await?;
 
     if let Err(err) = stale_data_cleanup(&pool).await {
@@ -5345,4 +5385,32 @@ mod tests {
                 .unwrap();
         assert!(foreign_key_errors.is_empty());
     }
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn portable_mod_sides_compatibility() {
+    let pool = SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect("sqlite::memory:")
+        .await
+        .unwrap();
+    run_app_migrations(&pool).await.unwrap();
+    sqlx::raw_sql("CREATE TABLE mod_side_overrides(value TEXT);
+        CREATE TABLE mod_side_detections(value TEXT);
+        INSERT INTO mod_side_overrides VALUES ('keep');
+        INSERT INTO _sqlx_migrations(version,description,success,checksum,execution_time)
+        VALUES(20261123120000,'mod-sides',1,X'45CBD5EDAE35393CC8343428CF961A241A5971CFE1B699BA03AAFD1F15CA6C67203A3BC0E71F3F025BCC225E1B01C26B',1);")
+        .execute(&pool).await.unwrap();
+    for _ in 0..2 {
+        run_app_migrations(&pool).await.unwrap();
+    }
+    let value: String =
+        sqlx::query_scalar("SELECT value FROM mod_side_overrides")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(value, "keep");
+    sqlx::query("UPDATE _sqlx_migrations SET checksum=X'00' WHERE version=20261123120000").execute(&pool).await.unwrap();
+    assert!(run_app_migrations(&pool).await.is_err());
 }

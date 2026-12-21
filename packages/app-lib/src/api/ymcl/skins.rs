@@ -313,6 +313,19 @@ pub async fn list_profiles(
     Ok(serde_json::from_value(profiles)?)
 }
 
+/// A website role may be wearing a premium or default skin without owning
+/// any wardrobe items. Keep this read-only preview separate from equip IDs.
+pub async fn role_skin(
+    domain_id: &str,
+    name: &str,
+) -> crate::Result<Option<crate::state::MinecraftSkin>> {
+    let Some(root) = super::yggroot::ygg_root_for_domain(domain_id).await?
+    else {
+        return Ok(None);
+    };
+    crate::state::public_role_skin(&root, name).await
+}
+
 /// Fetches a profile's wardrobe.
 pub async fn fetch_closet(
     domain_id: &str,

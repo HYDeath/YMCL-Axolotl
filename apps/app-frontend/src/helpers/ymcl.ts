@@ -814,6 +814,11 @@ export const ymcl = {
 	logout: (domainId: string) => invoke<void>('plugin:ymcl|ymcl_auth_logout', { domainId }),
 	contextSwitch: (domainId: string, deptId: string | null, roleId: string | null) =>
 		invoke<YmclSessionInfo>('plugin:ymcl|ymcl_context_switch', { domainId, deptId, roleId }),
+	skinRole: (domainId: string, name: string) =>
+		invoke<{ url: string; variant: 'SLIM' | 'CLASSIC' } | null>('plugin:ymcl|ymcl_skin_role', {
+			domainId,
+			name,
+		}),
 	skinProfiles: (domainId: string) =>
 		invoke<YmclSkinProfile[]>('plugin:ymcl|ymcl_skin_profiles', { domainId }),
 	skinCreateProfile: (domainId: string, name: string) =>

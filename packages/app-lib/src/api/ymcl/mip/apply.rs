@@ -910,6 +910,76 @@ mod tests {
         );
     }
 
+    // Fixture: two unpacked packs, each with a sibling <version>.json array of managed paths.
+    #[tokio::test]
+    #[ignore = "requires YMCL_MIP_FIXTURE containing both 26.3 releases"]
+    async fn portable_pack_install_repair_upgrade() {
+        let root = std::path::PathBuf::from(
+            std::env::var_os("YMCL_MIP_FIXTURE").unwrap(),
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let instance = dir.path();
+        let mut base = MipPackState::default();
+        for (round, version) in
+            ["2.6.3.0", "2.6.3.0", "2.6.3.1"].iter().enumerate()
+        {
+            let paths: Vec<String> = serde_json::from_slice(
+                &std::fs::read(root.join(format!("{version}.json"))).unwrap(),
+            )
+            .unwrap();
+            if round == 1 {
+                let missing =
+                    paths.iter().find(|p| p.contains("krypton-")).unwrap();
+                std::fs::remove_file(instance.join(missing)).unwrap();
+            }
+            let mut objects = HashMap::new();
+            let mut files = Vec::new();
+            for p in &paths {
+                let bytes = std::fs::read(root.join(version).join(p)).unwrap();
+                files.push(entry(p, &hash(&bytes)));
+                objects.insert(hash(&bytes), bytes);
+            }
+            let target = manifest(version, files);
+            let mut local = HashMap::new();
+            for p in base.files.keys() {
+                if let Ok(bytes) = std::fs::read(instance.join(p)) {
+                    local.insert(p.clone(), hash(&bytes));
+                }
+            }
+            let (plan, entries) = plan_for(&base, &target, &local);
+            let outcome = apply_update(
+                instance,
+                &base,
+                &target,
+                &plan,
+                &entries,
+                &MemoryFetcher { objects },
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            println!(
+                "round={round} staged={} deleted={}",
+                outcome.staged_files, outcome.deleted_files
+            );
+            assert_eq!(
+                outcome.staged_files,
+                if round == 0 { paths.len() } else { 1 }
+            );
+            for f in &target.files {
+                assert_eq!(
+                    hash(&std::fs::read(instance.join(&f.path)).unwrap()),
+                    f.sha512
+                );
+            }
+            for p in base.files.keys().filter(|p| !paths.contains(p)) {
+                assert!(!instance.join(p).exists());
+            }
+            base = outcome.new_state;
+        }
+    }
+
     #[tokio::test]
     async fn add_replace_delete_full_pipeline() {
         let dir = tempfile::tempdir().unwrap();

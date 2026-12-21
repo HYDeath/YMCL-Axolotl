@@ -127,9 +127,14 @@ pub async fn login<R: Runtime>(
     };
 
     let mut used_browser = false;
-    let approved = match wait_for_login_window(&app, trouble_links, &attempt)
-        .await?
-    {
+    // The embedded Windows sign-in WebView shares the main event loop.
+    // Hand off to the system browser before creating any secondary window.
+    let outcome = if cfg!(target_os = "windows") {
+        LoginWindowOutcome::Alternative(MinecraftLoginAlternative::Browser)
+    } else {
+        wait_for_login_window(&app, trouble_links, &attempt).await?
+    };
+    let approved = match outcome {
         LoginWindowOutcome::Approved(approved) => approved,
         LoginWindowOutcome::Alternative(MinecraftLoginAlternative::Browser) => {
             emit_phase(LoginPhase::Browser)?;
@@ -153,17 +158,28 @@ pub async fn login<R: Runtime>(
     }
     emit_phase(LoginPhase::Finishing)?;
 
-    let credentials = minecraft_auth::finish_login(
+    let result = minecraft_auth::finish_login(
         &approved.code,
         &approved.state,
         approved.flow,
     )
-    .await?;
+    .await;
     if used_browser && let Some(main_window) = app.get_webview_window("main") {
         main_window.set_focus().ok();
     }
 
-    Ok(Some(credentials))
+    match result {
+        Err(error)
+            if used_browser && minecraft_auth::needs_device_login(&error) =>
+        {
+            tracing::warn!(
+                "Microsoft rejected the desktop redirect (AADSTS70002); switching to device code"
+            );
+            app.emit("minecraft-device-login-requested", ())?;
+            Ok(None)
+        }
+        other => Ok(Some(other?)),
+    }
 }
 
 /// Cancels the Microsoft sign-in that is waiting for the user, whose `login`

@@ -882,7 +882,28 @@ async fn check_instance_locked(
         return Ok(unchanged(&pack_state, "no released versions"));
     };
     if target_version == pack_state.version {
-        return Ok(unchanged(&pack_state, "already up to date"));
+        // Keep the fast path manifest-free unless a managed jar disappeared.
+        let mut missing = false;
+        for path in pack_state
+            .files
+            .keys()
+            .filter(|p| p.starts_with("mods/") && p.ends_with(".jar"))
+        {
+            if !pack_state.disabled_paths.contains(path)
+                && !pack_state.locked_paths.contains(path)
+                && !tokio::fs::try_exists(instance_dir.join(path)).await?
+                && !tokio::fs::try_exists(
+                    instance_dir.join(format!("{path}.disabled")),
+                )
+                .await?
+            {
+                missing = true;
+                break;
+            }
+        }
+        if !missing {
+            return Ok(unchanged(&pack_state, "already up to date"));
+        }
     }
 
     // Manifest + plan.
@@ -1022,6 +1043,8 @@ pub async fn pre_launch_update(instance_id: &str) -> crate::Result<()> {
     let up_to_date = !probe.managed
         || probe.target_version.as_ref().is_some_and(|target| {
             Some(target) == probe.current_version.as_ref()
+                && probe.pending_changes.unwrap_or(0) == 0
+                && probe.pending_deletions.unwrap_or(0) == 0
         });
     if up_to_date {
         return Ok(());

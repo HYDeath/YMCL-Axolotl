@@ -13,6 +13,11 @@
 					</button>
 				</ButtonStyled>
 				<ButtonStyled>
+					<button :disabled="microsoftLoginCancelling || offline" @click="useDeviceInstead">
+						{{ formatMessage(messages.loginDeviceCode) }}
+					</button>
+				</ButtonStyled>
+				<ButtonStyled>
 					<button :disabled="microsoftLoginCancelling" @click="cancelBrowserLogin()">
 						<XIcon />
 						{{ formatMessage(commonMessages.cancelButton) }}
@@ -80,7 +85,15 @@
 							:aria-pressed="isSelectedAccount(account)"
 							@click="setAccount(account)"
 						>
+							<FullBodySkin
+								v-if="accountBody(account)"
+								:texture="accountBody(account)?.texture"
+								:variant="accountBody(account)?.variant"
+								:name="account.profile.name"
+								class="h-16 w-8"
+							/>
 							<Avatar
+								v-else
 								:src="getAccountAvatarUrl(account)"
 								:size="isSelectedAccount(account) ? '36px' : '28px'"
 								pixelated
@@ -190,7 +203,13 @@
 						@click="switchToSiteRole(role.name)"
 					>
 						<SpinnerIcon v-if="siteRoleSwitching === role.name" class="size-7 animate-spin" />
-						<Avatar v-else :src="defaultSteveHeadUrl" size="28px" pixelated />
+						<FullBodySkin
+							v-else
+							:texture="roleAppearance(ymclStore.activeDomainId, role.name)?.texture"
+							:variant="roleAppearance(ymclStore.activeDomainId, role.name)?.variant"
+							:name="role.name"
+							class="h-16 w-8"
+						/>
 						<span class="min-w-0 flex-1 truncate text-left text-primary">{{ role.name }}</span>
 						<span :class="accountTagClasses.site">{{ siteBadge }}</span>
 					</button>
@@ -644,6 +663,9 @@ import type { Ref } from 'vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
+import FullBodySkin from '@/components/ui/skin/FullBodySkin.vue'
+import { refreshRole, roleAppearance } from '@/helpers/role-appearance'
+import { get_normalized_skin_texture } from '@/helpers/skins'
 import steveSkinTexture from '@/assets/skins/steve.png?inline'
 import axolotlLogo from '@/assets/xuanji.png'
 import MinecraftLoginModal from '@/components/ui/MinecraftLoginModal.vue'
@@ -679,6 +701,7 @@ import type { Skin } from '@/helpers/skins'
 import { get_available_skins } from '@/helpers/skins'
 import { domainYggdrasilRoots, ymcl, ymclErrorMessage, type YmclOfficialLink } from '@/helpers/ymcl'
 import { handleSevereError } from '@/store/error.js'
+import { launcherSite } from '@/launcher-brand'
 import { useYmclStore } from '@/store/ymcl'
 
 const [DefineAccountPanel, AccountPanel] = createReusableTemplate<{ inDialog: boolean }>()
@@ -769,6 +792,9 @@ const {
 		),
 	cancel: cancel_login,
 })
+async function useDeviceInstead() {
+	if (await cancelMicrosoftLogin()) minecraftLoginModal.value?.showDeviceLogin()
+}
 const browserLoginWaiting = computed(() => microsoftLoginPhase.value === 'browser')
 /** Waiting for the browser can take minutes, so it leaves the other sign-ins usable. */
 const loginDisabled = computed(
@@ -778,6 +804,7 @@ const loginDisabled = computed(
 		microsoftLoginPhase.value === 'finishing',
 )
 const defaultUser = ref<string | undefined>()
+const accountBodies = ref(new Map<string, { texture: string; variant: Skin['variant'] }>())
 const equippedSkin = ref<Skin | null>(null)
 const accountChangeRevision = ref(0)
 const headUrlCache = ref(new Map<string, string>())
@@ -906,6 +933,8 @@ async function refreshValues(headRefreshAttempt = 0) {
 		equippedSkin.value = skins.find((skin) => skin.is_equipped) ?? null
 
 		if (equippedSkin.value) {
+			const account = accounts.value.find((a) => a.account_id === selectedUser)
+			if (account) void updateBody(account, equippedSkin.value, generation)
 			try {
 				const headUrl = await getPlayerHeadUrl(equippedSkin.value)
 				if (generation !== refreshGeneration) return
@@ -935,6 +964,8 @@ async function refreshValues(headRefreshAttempt = 0) {
 async function setEquippedSkin(skin: Skin) {
 	const selectedUser = defaultUser.value
 	equippedSkin.value = skin
+	const account = accounts.value.find((a) => a.account_id === selectedUser)
+	if (account) void updateBody(account, skin, refreshGeneration)
 
 	try {
 		const headUrl = await getPlayerHeadUrl(skin)
@@ -1013,6 +1044,24 @@ const visibleAccounts = computed(() =>
 		domainYggRoots.value,
 		ymclStore.isPersonal ? null : ymclStore.activeDomainId,
 	),
+)
+
+// The initial account refresh runs before domain matching is ready.
+watch(
+	[visibleAccounts, () => ymclStore.activeDomainId],
+	([list, domain]) => {
+		if (ymclStore.isPersonal) return
+		for (const account of list) {
+			if (account.account_type !== 'yggdrasil') continue
+			const skin = getAccountSkin(account)
+			void refreshRole(
+				domain,
+				account.profile.name,
+				skin ? { url: skin.texture, variant: skin.variant } : undefined,
+			)
+		}
+	},
+	{ immediate: true },
 )
 
 const selectedAccount = computed(() =>
@@ -1200,6 +1249,31 @@ watch(
 	},
 )
 
+function accountBody(account: MinecraftCredential) {
+	if (
+		account.account_type === 'offline' &&
+		isSelectedAccount(account) &&
+		equippedSkin.value?.source === 'default'
+	) {
+		const site = ymclStore.domains.find((domain) => domain.origin === launcherSite)
+		const cached = site && roleAppearance(site.id, account.profile.name)
+		if (cached) return cached
+	}
+	if (accountKind(account) === 'site') {
+		const role = roleAppearance(ymclStore.activeDomainId, account.profile.name)
+		if (role) return role
+	}
+	return accountBodies.value.get(account.account_id)
+}
+async function updateBody(account: MinecraftCredential, skin: Skin, generation: number) {
+	try {
+		const texture = await get_normalized_skin_texture(skin)
+		if (generation === refreshGeneration)
+			accountBodies.value.set(account.account_id, { texture, variant: skin.variant })
+	} catch {
+		/* Keep the existing head if the texture cannot be read. */
+	}
+}
 function getAccountSkin(account: MinecraftCredential | undefined): Skin | undefined {
 	if (!account || account.account_type === 'offline') return undefined
 	const skin =
@@ -1227,6 +1301,7 @@ async function renderAccountHeads(accountList: MinecraftCredential[], generation
 	await Promise.all(
 		accountList.map(async (account) => {
 			const skin = getAccountSkin(account)
+			if (skin) void updateBody(account, skin, generation)
 			if (!skin) return
 
 			try {
@@ -1385,6 +1460,10 @@ const siteRolesLoading = ref(false)
 const siteRolesError = ref<string | null>(null)
 const siteRoleSwitching = ref<string | null>(null)
 const otherSiteRoles = computed(() => rolesWithoutAccount(siteRoles.value, visibleAccounts.value))
+watch([otherSiteRoles, () => ymclStore.activeDomainId], ([roles, domain]) => {
+	if (!ymclStore.isPersonal) for (const role of roles) void refreshRole(domain, role.name)
+})
+
 const siteSessionUser = computed(() => ymclStore.session?.session.user_id ?? null)
 let siteRolesRequest = 0
 

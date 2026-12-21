@@ -903,6 +903,7 @@ fn main() {
                         "ymcl_chrome_home_put",
                         "ymcl_bundle_get",
                         "ymcl_skin_profiles",
+                        "ymcl_skin_role",
                         "ymcl_skin_create_profile",
                         "ymcl_skin_closet",
                         "ymcl_skin_equip",

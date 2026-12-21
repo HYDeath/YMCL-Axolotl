@@ -1,0 +1,15 @@
+[workspace]
+
+[package]
+name = "ymcl-portable"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "ymcl-portable"
+path = "main.rs"
+
+[dependencies]
+sha2 = "0.10"
+zip = { version = "4.6.1", default-features = false, features = ["deflate"] }
+tempfile = "3"

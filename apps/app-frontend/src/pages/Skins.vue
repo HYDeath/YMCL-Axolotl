@@ -29,6 +29,7 @@ import type { Ref } from 'vue'
 import { computed, inject, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { onBeforeRouteLeave, useRouter } from 'vue-router'
 
+import { roleAppearance, refreshRole } from '@/helpers/role-appearance'
 import type AccountsCard from '@/components/ui/AccountsCard.vue'
 import EditSkinModal from '@/components/ui/skin/EditSkinModal.vue'
 import PlayerSkinModal from '@/components/ui/skin/PlayerSkinModal.vue'
@@ -55,6 +56,7 @@ import {
 } from '@/helpers/skins.ts'
 import { PERSONAL_DOMAIN_ID, ymcl, type YmclSkinDomainMatch } from '@/helpers/ymcl'
 import { useTheming } from '@/store/state'
+import { launcherSite } from '@/launcher-brand'
 import { useYmclStore } from '@/store/ymcl'
 
 async function generateSkinPreviews(skins: Skin[], capes: Cape[]) {
@@ -322,7 +324,28 @@ const currentCape = computed(() => {
 	return undefined
 })
 
+const ymclStore = useYmclStore()
+// Offline accounts live in personal mode. Only reuse a public appearance
+// from the launcher's own website, never another joined server's wardrobe.
+const siteId = computed(
+	() => ymclStore.domains.find((domain) => domain.origin === launcherSite)?.id,
+)
+watch([username, currentAccountType, siteId], async ([name, type, domain]) => {
+	if (!name || type !== 'offline' || !domain) return
+	const owned = await ymcl.skinProfiles(domain).catch(() => [])
+	if (owned.some((p) => p.name.toLowerCase() === name.toLowerCase())) void refreshRole(domain, name)
+})
+const offlineSiteSkin = computed(() => {
+	if (currentAccountType.value !== 'offline' || !siteId.value || !username.value) return undefined
+	if (
+		selectedSkin.value &&
+		(!selectedSkin.value.is_equipped || selectedSkin.value.source !== 'default')
+	)
+		return undefined
+	return roleAppearance(siteId.value, username.value)
+})
 const skinTexture = computedAsync(async () => {
+	if (offlineSiteSkin.value) return offlineSiteSkin.value.texture
 	const skin = selectedSkin.value
 	if (skin?.texture) {
 		try {
@@ -340,14 +363,13 @@ const skinTexture = computedAsync(async () => {
 	}
 })
 const capeTexture = computed(() => currentCape.value?.texture)
-const skinVariant = computed(() => selectedSkin.value?.variant)
+const skinVariant = computed(() => offlineSiteSkin.value?.variant ?? selectedSkin.value?.variant)
 const skinNametag = computed(() => (themeStore.hideNametagSkinsPage ? undefined : username.value))
 const isSkinManagementReadOnly = computed(
 	() =>
 		currentAccountType.value === 'microsoft' &&
 		(offline.value || (authServerQuery.isError.value && !authServerQuery.isLoading.value)),
 )
-const ymclStore = useYmclStore()
 const domainWardrobe = ref<YmclSkinDomainMatch | null>(null)
 const domainWardrobeView = useTemplateRef<InstanceType<typeof DomainWardrobe>>('domainWardrobeView')
 
@@ -1148,6 +1170,8 @@ await loadSkins()
 		v-if="currentUser && domainWardrobe"
 		ref="domainWardrobeView"
 		data-onboarding-id="skins-page"
+		:key="domainWardrobe.domain_id + ':' + currentUser.account_id"
+		:account-name="currentUser.profile.name"
 		:domain-id="domainWardrobe.domain_id"
 		:domain-name="domainWardrobe.domain_name"
 	/>
@@ -1161,6 +1185,9 @@ await loadSkins()
 			<h1 class="m-0 text-2xl font-bold flex items-center gap-2">
 				{{ formatMessage(messages.skinSelectorTitle) }}
 			</h1>
+			<p v-if="offlineSiteSkin" class="my-2 text-sm text-secondary">
+				官网同名角色 · 仅预览，本地自定义皮肤优先
+			</p>
 			<div
 				ref="skinPreviewArea"
 				class="ml-5 mt-4 flex h-[calc(80vh-1rem)] items-center justify-center max-[700px]:h-[calc(50vh-1rem)]"

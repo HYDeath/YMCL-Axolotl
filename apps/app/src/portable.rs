@@ -23,7 +23,18 @@ pub unsafe fn init_portable_mode() -> std::io::Result<bool> {
     let Some(app_dir) = exe_path.parent() else {
         return Ok(false);
     };
-    let Some(data_dir) = theseus::portable::prepare_directory(app_dir)? else {
+    // Single-file builds extract under <portable root>/.Axolotl/runtime/<digest>.
+    // Only the runtime is versioned. Data and the single-instance ID stay stable.
+    let portable_root = app_dir
+        .parent()
+        .filter(|dir| {
+            dir.ends_with(".Axolotl/runtime")
+                && app_dir.join("portable.txt").is_file()
+        })
+        .and_then(|dir| dir.parent()?.parent())
+        .unwrap_or(app_dir);
+    let Some(data_dir) = theseus::portable::prepare_directory(portable_root)?
+    else {
         return Ok(false);
     };
 
@@ -51,7 +62,7 @@ pub unsafe fn init_portable_mode() -> std::io::Result<bool> {
     }
     #[cfg(not(windows))]
     let _ = runtime;
-    theseus::portable::initialize(PathBuf::from(app_dir));
+    theseus::portable::initialize(PathBuf::from(portable_root));
     Ok(true)
 }
 

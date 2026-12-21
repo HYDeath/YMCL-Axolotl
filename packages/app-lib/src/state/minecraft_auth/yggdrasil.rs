@@ -540,6 +540,52 @@ pub async fn fetch_yggdrasil_profile(
     }))
 }
 
+// The wardrobe and session APIs use different IDs. Resolve by name against
+// the joined domain, then verify both ID and name before using the texture.
+pub(crate) async fn public_role_skin(
+    root: &str,
+    name: &str,
+) -> crate::Result<Option<MinecraftSkin>> {
+    let client = reqwest::Client::builder()
+        .timeout(StdDuration::from_secs(5))
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?;
+    let root = root.trim_end_matches('/');
+    let profiles: Vec<SessionProfile> = client
+        .post(format!("{root}/api/profiles/minecraft"))
+        .json(&[name])
+        .send()
+        .await?
+        .error_for_status()?
+        .json()
+        .await?;
+    let Some(role) =
+        profiles.iter().find(|p| p.name.eq_ignore_ascii_case(name))
+    else {
+        return Ok(None);
+    };
+    let reply = client
+        .get(format!(
+            "{root}/sessionserver/session/minecraft/profile/{}?unsigned=false",
+            role.id.simple()
+        ))
+        .send()
+        .await?
+        .error_for_status()?;
+    if reply.status() == reqwest::StatusCode::NO_CONTENT {
+        return Ok(None);
+    }
+    let profile: SessionProfile = reply.json().await?;
+    if profile.id != role.id || !profile.name.eq_ignore_ascii_case(name) {
+        return Ok(None);
+    }
+    Ok(profile
+        .properties
+        .iter()
+        .find(|p| p.name == "textures")
+        .and_then(|p| decode_session_skin(profile.id, &p.value).ok().flatten()))
+}
+
 fn decode_session_skin(
     profile_id: Uuid,
     encoded_textures: &str,
@@ -1157,6 +1203,34 @@ mod tests {
         assert!(decode_session_skin(profile_id, &missing).unwrap().is_none());
         assert!(decode_session_skin(profile_id, "not-base64").is_err());
         assert!(decode_session_skin(profile_id, &invalid_url).is_err());
+    }
+
+    #[tokio::test]
+    #[ignore = "requires a live YMCL_ROLE_ROOT and comma-separated YMCL_ROLE_NAMES"]
+    async fn live_role_skin_pngs() {
+        let root = std::env::var("YMCL_ROLE_ROOT").unwrap();
+        let names = std::env::var("YMCL_ROLE_NAMES").unwrap();
+        for name in names.split(',') {
+            let skin = public_role_skin(&root, name).await.unwrap().unwrap();
+            use crate::api::minecraft_skins::{
+                UrlOrBlob, normalize_skin_texture_for_preview,
+            };
+            let bytes = normalize_skin_texture_for_preview(&UrlOrBlob::Url(
+                skin.url.as_ref().clone(),
+            ))
+            .await
+            .unwrap();
+            let img = png::Decoder::new(std::io::Cursor::new(&bytes))
+                .read_info()
+                .unwrap();
+            let (width, height) = img.info().size();
+            assert!(width >= 64 && height == width);
+            println!(
+                "role skin {:?} {width}x{height} {} bytes",
+                skin.variant,
+                bytes.len()
+            );
+        }
     }
 
     #[tokio::test]

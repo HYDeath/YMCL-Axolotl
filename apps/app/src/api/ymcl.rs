@@ -60,6 +60,7 @@ pub fn init<R: tauri::Runtime>() -> TauriPlugin<R> {
             ymcl_chrome_home_put,
             ymcl_bundle_get,
             ymcl_skin_profiles,
+            ymcl_skin_role,
             ymcl_skin_create_profile,
             ymcl_skin_closet,
             ymcl_skin_equip,
@@ -390,9 +391,21 @@ pub async fn ymcl_auth_oauth_login<R: Runtime>(
     let token_url = auth::rebase_to_origin(&token_url, &origin);
 
     let (listen_socket_tx, listen_socket) = oneshot::channel();
-    let listener_task =
+    let mut listener_task =
         tokio::spawn(oauth_utils::auth_code_reply::listen(listen_socket_tx));
-    let socket = listen_socket.await.unwrap()?;
+    // An early task exit closes the channel before the browser opens.
+    let socket = match listen_socket.await {
+        Ok(result) => result?,
+        Err(error) => {
+            listener_task.abort();
+            return Err(TheseusSerializableError::Theseus(
+                theseus::ErrorKind::OtherError(format!(
+                    "Browser sign-in listener stopped before it was ready: {error}"
+                ))
+                .into(),
+            ));
+        }
+    };
     let redirect_uri =
         format!("http://127.0.0.1:{}/auth/callback", socket.port());
 
@@ -409,20 +422,20 @@ pub async fn ymcl_auth_oauth_login<R: Runtime>(
         &state_nonce,
     );
 
-    app.opener()
-        .open_url(&authorize, None::<&str>)
-        .map_err(|e| {
-            TheseusSerializableError::Theseus(
-                theseus::ErrorKind::OtherError(format!(
-                    "Failed to open authorize URL: {e}"
-                ))
-                .into(),
-            )
-        })?;
+    if let Err(error) = app.opener().open_url(&authorize, None::<&str>) {
+        listener_task.abort();
+        let _ = listener_task.await;
+        return Err(TheseusSerializableError::Theseus(
+            theseus::ErrorKind::OtherError(format!(
+                "Failed to open authorize URL: {error}"
+            ))
+            .into(),
+        ));
+    }
 
     let reply = match tokio::time::timeout(
         std::time::Duration::from_secs(OAUTH_LOGIN_TIMEOUT_SECS),
-        listener_task,
+        &mut listener_task,
     )
     .await
     {
@@ -433,7 +446,8 @@ pub async fn ymcl_auth_oauth_login<R: Runtime>(
             ));
         }
         Err(_) => {
-            oauth_utils::auth_code_reply::stop_listeners();
+            listener_task.abort();
+            let _ = listener_task.await;
             return Err(TheseusSerializableError::Theseus(
                 theseus::ErrorKind::OtherError("Login timed out".into()).into(),
             ));
@@ -616,6 +630,20 @@ pub async fn ymcl_skin_profiles(
     domain_id: String,
 ) -> Result<Vec<theseus::ymcl::skins::YmclSkinProfile>> {
     Ok(theseus::ymcl::skins::list_profiles(&domain_id).await?)
+}
+
+#[tauri::command]
+pub async fn ymcl_skin_role(
+    domain_id: String,
+    name: String,
+) -> Result<Option<serde_json::Value>> {
+    Ok(theseus::ymcl::skins::role_skin(&domain_id, &name)
+        .await?
+        .map(|skin| {
+            serde_json::json!({
+                "url":skin.url.as_str(), "variant":skin.variant
+            })
+        }))
 }
 
 // Fetch a profile's skin wardrobe: skins, capes and current equipment

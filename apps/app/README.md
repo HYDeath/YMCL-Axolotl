@@ -60,6 +60,18 @@ exit YMCL, replace `YMCL.exe`, `resources/`, `WebView2/` and the marker from the
 ZIP, and **retain the existing `.Axolotl/` directory**. Portable mode disables the
 installer updater to preserve this layout.
 
+### Single-file Windows launcher
+
+Put YMCL.exe in its own writable directory. The first launch verifies the
+embedded ZIP with SHA-256, then extracts the app, resources and fixed WebView2
+to .Axolotl/runtime/<digest> beside the executable. Further launches reuse it.
+Exit the launcher and replace only YMCL.exe to upgrade. Move .Axolotl together
+with the executable to keep data. Minecraft and managed Java download separately.
+
+```powershell
+./scripts/axolotl/build-single-exe-wrapper.ps1 -PortableZip target/release/bundle/portable/YMCL_2.2.5_x64_portable.zip -Output target/release/bundle/single/YMCL.exe
+```
+
 Build the full portable ZIP on Windows x64 with `pnpm app:build:portable`. It is
 written to `target/release/bundle/portable/`. To package an already built release
 binary, run `node scripts/axolotl/package-portable.mjs`; use `--runtime <directory>`

@@ -108,7 +108,7 @@ pub async fn begin_device_login() -> crate::Result<MinecraftDeviceLoginFlow> {
     crate::state::device_login_begin().await
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub async fn poll_device_login(
     device_code: &str,
 ) -> crate::Result<MinecraftDeviceLoginPoll> {
@@ -116,7 +116,16 @@ pub async fn poll_device_login(
     crate::state::device_login_poll(device_code, &state.pool).await
 }
 
-#[tracing::instrument]
+pub fn needs_device_login(error: &crate::Error) -> bool {
+    matches!(
+        &*error.raw,
+        crate::ErrorKind::MinecraftAuthenticationError(
+            crate::state::MinecraftAuthenticationError::DesktopRedirectRejected
+        )
+    )
+}
+
+#[tracing::instrument(skip_all)]
 pub async fn finish_login(
     code: &str,
     state: &str,

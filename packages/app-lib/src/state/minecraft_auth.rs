@@ -48,6 +48,15 @@ pub enum MinecraftAuthStep {
 
 #[derive(thiserror::Error, Debug)]
 pub enum MinecraftAuthenticationError {
+    #[error(
+        "微软拒绝了桌面应用的回调配置（AADSTS70002），请使用设备代码登录。"
+    )]
+    DesktopRedirectRejected,
+    #[error("微软授权未完成（HTTP {status}，{reason}）。")]
+    MicrosoftRejected {
+        status: StatusCode,
+        reason: &'static str,
+    },
     #[error("Error reading public key during generation")]
     ReadingPublicKey,
     #[error("Failed to serialize private key to PEM: {0}")]
@@ -176,18 +185,15 @@ pub async fn device_login_begin() -> crate::Result<MinecraftDeviceLoginFlow> {
         }
     })?;
 
-    serde_json::from_str(&text).map_err(|source| {
-        MinecraftAuthenticationError::DeserializeResponse {
-            source,
-            raw: text,
-            step: MinecraftAuthStep::GetOAuthToken,
-            status_code: status,
-        }
-        .into()
-    })
+    Ok(microsoft_response(
+        status,
+        &text,
+        MinecraftAuthStep::GetOAuthToken,
+        false,
+    )?)
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub async fn device_login_poll(
     device_code: &str,
     exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
@@ -227,14 +233,12 @@ pub async fn device_login_poll(
         }
     }
 
-    let token = serde_json::from_str(&text).map_err(|source| {
-        MinecraftAuthenticationError::DeserializeResponse {
-            source,
-            raw: text,
-            step: MinecraftAuthStep::GetOAuthToken,
-            status_code: status,
-        }
-    })?;
+    let token = microsoft_response(
+        status,
+        &text,
+        MinecraftAuthStep::GetOAuthToken,
+        false,
+    )?;
     let credentials = finish_microsoft_login(
         RequestWithDate {
             date: current_date,
@@ -247,7 +251,7 @@ pub async fn device_login_poll(
     Ok(MinecraftDeviceLoginPoll::Complete { credentials })
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 pub async fn login_finish(
     code: &str,
     state: &str,
@@ -1361,9 +1365,87 @@ struct OAuthToken {
 #[derive(Deserialize)]
 struct MicrosoftOAuthError {
     error: String,
+    #[serde(default)]
+    error_codes: Vec<u64>,
 }
 
-#[tracing::instrument]
+fn microsoft_response<T: serde::de::DeserializeOwned>(
+    status: StatusCode,
+    text: &str,
+    step: MinecraftAuthStep,
+    browser_exchange: bool,
+) -> Result<T, MinecraftAuthenticationError> {
+    let error = serde_json::from_str::<MicrosoftOAuthError>(text).ok();
+    if !status.is_success() || error.is_some() {
+        let reason = match error.as_ref().map(|e| e.error.as_str()) {
+            Some("invalid_client")
+                if browser_exchange
+                    && error
+                        .as_ref()
+                        .is_some_and(|e| e.error_codes.contains(&70002)) =>
+            {
+                return Err(
+                    MinecraftAuthenticationError::DesktopRedirectRejected,
+                );
+            }
+            Some("invalid_client") => "应用注册配置错误，请检查公共客户端设置",
+            Some("invalid_grant" | "expired_token") => "授权已失效，请重新登录",
+            Some("authorization_declined" | "access_denied") => "已拒绝授权",
+            _ => "请重试或检查微软应用配置",
+        };
+        return Err(MinecraftAuthenticationError::MicrosoftRejected {
+            status,
+            reason,
+        });
+    }
+    serde_json::from_str(text).map_err(|source| {
+        MinecraftAuthenticationError::DeserializeResponse {
+            step,
+            source,
+            status_code: status,
+            raw: "[redacted]".into(),
+        }
+    })
+}
+
+#[cfg(test)]
+mod oauth_response_tests {
+    use super::*;
+    #[test]
+    fn distinguishes_client_configuration_from_invalid_user_grant() {
+        let parse = |text: &str, browser| {
+            microsoft_response::<OAuthToken>(
+                StatusCode::UNAUTHORIZED,
+                text,
+                MinecraftAuthStep::GetOAuthToken,
+                browser,
+            )
+        };
+        let body = r#"{"error":"invalid_client","error_codes":[70002],"error_description":"sensitive"}"#;
+        assert!(matches!(
+            parse(body, true),
+            Err(MinecraftAuthenticationError::DesktopRedirectRejected)
+        ));
+        for result in [
+            parse(body, false),
+            parse(r#"{"error":"invalid_grant"}"#, true),
+            parse("not json", true),
+        ] {
+            assert!(matches!(
+                result,
+                Err(MinecraftAuthenticationError::MicrosoftRejected { .. })
+            ));
+            let message = result.err().unwrap().to_string();
+            assert!(
+                !message.contains("expires_in")
+                    && !message.contains("sensitive")
+            );
+        }
+        assert!(microsoft_response::<OAuthToken>(StatusCode::OK,r#"{"expires_in":3600,"access_token":"test","refresh_token":"test"}"#,MinecraftAuthStep::GetOAuthToken,true).is_ok());
+    }
+}
+
+#[tracing::instrument(skip_all)]
 async fn oauth_token(
     code: &str,
     verifier: &str,
@@ -1399,22 +1481,19 @@ async fn oauth_token(
         }
     })?;
 
-    let body = serde_json::from_str(&text).map_err(|source| {
-        MinecraftAuthenticationError::DeserializeResponse {
-            source,
-            raw: text,
-            step: MinecraftAuthStep::GetOAuthToken,
-            status_code: status,
-        }
-    })?;
-
+    let body = microsoft_response(
+        status,
+        &text,
+        MinecraftAuthStep::GetOAuthToken,
+        redirect_uri == BROWSER_AUTH_REPLY_URL,
+    )?;
     Ok(RequestWithDate {
         date: current_date,
         value: body,
     })
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn oauth_refresh(
     refresh_token: &str,
 ) -> Result<RequestWithDate<OAuthToken>, MinecraftAuthenticationError> {
@@ -1446,15 +1525,12 @@ async fn oauth_refresh(
         }
     })?;
 
-    let body = serde_json::from_str(&text).map_err(|source| {
-        MinecraftAuthenticationError::DeserializeResponse {
-            source,
-            raw: text,
-            step: MinecraftAuthStep::RefreshOAuthToken,
-            status_code: status,
-        }
-    })?;
-
+    let body = microsoft_response(
+        status,
+        &text,
+        MinecraftAuthStep::RefreshOAuthToken,
+        false,
+    )?;
     Ok(RequestWithDate {
         date: current_date,
         value: body,

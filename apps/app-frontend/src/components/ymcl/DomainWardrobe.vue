@@ -12,7 +12,6 @@ import {
 import {
 	ButtonStyled,
 	Chips,
-	Combobox,
 	commonMessages,
 	ConfirmModal,
 	defineMessages,
@@ -23,9 +22,12 @@ import {
 	useVIntl,
 } from '@modrinth/ui'
 import SkinPreviewRenderer from '@modrinth/ui/src/components/skin/SkinPreviewRenderer.vue'
-import { computedAsync, watchDebounced } from '@vueuse/core'
+import { computedAsync, useEventListener, watchDebounced } from '@vueuse/core'
 import { computed, onMounted, ref, useTemplateRef, watch } from 'vue'
 
+import FullBodySkin from '@/components/ui/skin/FullBodySkin.vue'
+import steve from '@/assets/skins/steve.png?inline'
+import { refreshRole, roleAppearance } from '@/helpers/role-appearance'
 import DomainCapeThumb from '@/components/ymcl/DomainCapeThumb.vue'
 import DomainTextureUploadModal, {
 	type TextureUploadResult,
@@ -63,6 +65,7 @@ import {
 const props = defineProps<{
 	domainId: string
 	domainName: string
+	accountName: string
 }>()
 
 const { formatMessage } = useVIntl()
@@ -332,8 +335,8 @@ const activeProfile = computed(
 	() => profiles.value.find((profile) => profile.id === activeProfileId.value) ?? null,
 )
 
-const profileOptions = computed(() =>
-	profiles.value.map((profile) => ({ value: profile.id, label: profile.name })),
+const visibleRole = computed(() =>
+	roleAppearance(props.domainId, activeProfile.value?.name ?? props.accountName),
 )
 
 const equipped = computed(() => closet.value?.equipped ?? null)
@@ -342,7 +345,8 @@ const selectedSkin = computed(() => {
 	const listed = closet.value?.skins.find((skin) => skin.id === selectedSkinId.value)
 	if (listed) return listed
 	// 已装备的皮肤可能不在衣柜清单（历史外置纹理），仍可预览。
-	if (selectedSkinId.value === null && equipped.value?.skin) return equipped.value.skin
+	if (equipped.value?.skin && selectedSkinId.value === equipped.value.skin.id)
+		return equipped.value.skin
 	return null
 })
 
@@ -380,12 +384,22 @@ async function skinTextureOrEmpty(url: string | undefined): Promise<string> {
 	}
 }
 
-const wornSkinTexture = computedAsync(() => skinTextureOrEmpty(equipped.value?.skin?.url), '')
+const wornSkinTexture = computedAsync(async () => {
+	const role = visibleRole.value
+	return (await skinTextureOrEmpty(equipped.value?.skin?.url)) || role?.texture || steve
+}, steve)
 const wornCapeTexture = computed(() => capeDataUrls.value.get(equipped.value?.cape_id ?? ''))
 
-const previewTexture = computedAsync(() => {
+const previewTexture = computedAsync(async () => {
+	const role = visibleRole.value
 	const entry = libraryPreview.value
-	return skinTextureOrEmpty(entry && !isCapeEntry(entry) ? entry.url : selectedSkin.value?.url)
+	return (
+		(await skinTextureOrEmpty(
+			entry && !isCapeEntry(entry) ? entry.url : selectedSkin.value?.url,
+		)) ||
+		role?.texture ||
+		steve
+	)
 }, '')
 
 const previewCape = computed(() => {
@@ -400,7 +414,10 @@ function knownVariant(variant: string | null | undefined): 'SLIM' | 'CLASSIC' | 
 
 const previewVariant = computed(() => {
 	const entry = libraryPreview.value
-	return knownVariant(entry && !isCapeEntry(entry) ? entry.variant : selectedSkin.value?.variant)
+	return (
+		knownVariant(entry && !isCapeEntry(entry) ? entry.variant : selectedSkin.value?.variant) ??
+		visibleRole.value?.variant
+	)
 })
 
 async function toDataUrl(url: string): Promise<string> {
@@ -469,38 +486,51 @@ async function loadCapeTextures(entries: { id: string; url: string }[]) {
 	capeDataUrls.value = new Map([...capeDataUrls.value, ...loaded.filter((entry) => entry !== null)])
 }
 
+let requestId = 0
 async function load() {
+	const request = ++requestId
 	loading.value = true
 	loadError.value = null
 	try {
-		profiles.value = (await ymcl.skinProfiles(props.domainId)) ?? []
+		const roles = (await ymcl.skinProfiles(props.domainId)) ?? []
+		if (request !== requestId) return
+		profiles.value = roles
+		for (const role of roles) void refreshRole(props.domainId, role.name)
 		if (!activeProfileId.value || !profiles.value.some((p) => p.id === activeProfileId.value)) {
 			activeProfileId.value =
-				profiles.value.find((profile) => profile.current)?.id ?? profiles.value[0]?.id ?? null
+				profiles.value.find((p) => p.name.toLowerCase() === props.accountName.toLowerCase())?.id ??
+				profiles.value.find((profile) => profile.current)?.id ??
+				profiles.value[0]?.id ??
+				null
 		}
 		if (!activeProfileId.value) {
 			throw new Error('The domain did not return any Minecraft profiles')
 		}
 		const wardrobe = await ymcl.skinCloset(props.domainId, activeProfileId.value)
+		if (request !== requestId) return
 		closet.value = wardrobe
 		selectedSkinId.value = wardrobe.equipped?.skin?.id ?? null
 		selectedCapeId.value = wardrobe.equipped?.cape_id ?? null
 		void buildPreviews()
 		void loadCapeTextures(wardrobe.capes)
 	} catch (error) {
-		loadError.value = ymclErrorMessage(error)
+		if (request === requestId) loadError.value = ymclErrorMessage(error)
 	} finally {
-		loading.value = false
+		if (request === requestId) loading.value = false
 	}
 }
 
-watch(activeProfileId, () => {
-	void load()
+useEventListener(window, 'focus', () => {
+	if (!loading.value && !applying.value && !hasPendingChange.value && !libraryPreview.value)
+		void load()
 })
 
 function switchProfile(profileId: string) {
 	if (profileId && profileId !== activeProfileId.value) {
 		activeProfileId.value = profileId
+		closet.value = null
+		libraryPreview.value = null
+		void load()
 	}
 }
 
@@ -531,6 +561,7 @@ async function applySelection() {
 		)
 		if (closet.value) {
 			closet.value.equipped = next
+			if (activeProfile.value) void refreshRole(props.domainId, activeProfile.value.name)
 		}
 	} catch (error) {
 		addNotification({
@@ -826,6 +857,16 @@ function libraryDetails(entry: YmclLibraryEntry): string {
 			<SpinnerIcon class="size-8 animate-spin text-secondary" />
 		</div>
 		<div v-else-if="loadError" class="flex flex-col items-center gap-4 pt-[18%]">
+			<FullBodySkin
+				v-if="visibleRole"
+				class="h-64 w-32"
+				:name="props.accountName"
+				:texture="visibleRole.texture"
+				:variant="visibleRole.variant"
+			/>
+			<p v-if="visibleRole" class="text-secondary">
+				{{ activeProfile?.name ?? props.accountName }} · 上次同步的皮肤
+			</p>
 			<p class="m-0 max-w-md text-center text-secondary">
 				{{ formatMessage(messages.loadFailed, { message: loadError }) }}
 			</p>
@@ -843,24 +884,12 @@ function libraryDetails(entry: YmclLibraryEntry): string {
 				<p class="m-0 mt-1 text-sm text-secondary">
 					{{ formatMessage(messages.domainBadge, { domain: props.domainName }) }}
 				</p>
-				<div v-if="profiles.length > 1" class="ml-5 mt-4">
-					<label class="mb-1 block text-xs font-medium text-secondary">
-						{{ formatMessage(messages.profileLabel) }}
-					</label>
-					<Combobox
-						:model-value="activeProfile?.name ?? ''"
-						:options="profileOptions"
-						:display-value="activeProfile?.name"
-						class="w-full"
-						@update:model-value="switchProfile"
-					/>
-				</div>
 				<div
 					class="ml-5 mt-4 flex h-[calc(80vh-8rem)] items-center justify-center max-[700px]:h-[calc(50vh-8rem)]"
 				>
 					<SkinPreviewRenderer
 						:cape-src="previewCape"
-						:texture-src="previewTexture || ''"
+						:texture-src="previewTexture || visibleRole?.texture || steve"
 						:variant="previewVariant"
 						:nametag="activeProfile?.name"
 						:initial-rotation="Math.PI / 8"
@@ -947,11 +976,58 @@ function libraryDetails(entry: YmclLibraryEntry): string {
 				</div>
 
 				<div v-if="activeTab === 'skins'">
+					<div v-if="!searchQuery" class="mb-5">
+						<div class="mb-3 flex items-center justify-between">
+							<span class="font-semibold text-contrast">{{
+								formatMessage(messages.profileLabel)
+							}}</span>
+							<button
+								type="button"
+								:disabled="loading || applying"
+								class="border-0 bg-transparent text-sm text-brand cursor-pointer"
+								@click="load"
+							>
+								同步官网皮肤
+							</button>
+						</div>
+						<div class="grid grid-cols-[repeat(auto-fill,minmax(9rem,1fr))] gap-3">
+							<button
+								v-for="role in profiles"
+								:key="role.id"
+								type="button"
+								:disabled="applying || loading"
+								:aria-pressed="activeProfileId === role.id"
+								class="flex min-w-0 flex-col items-center gap-2 rounded-2xl border-0 bg-bg-raised p-3 cursor-pointer hover:brightness-110"
+								:class="activeProfileId === role.id ? 'ring-2 ring-brand' : ''"
+								@click="switchProfile(role.id)"
+							>
+								<FullBodySkin
+									class="h-32 w-16 drop-shadow-md"
+									:name="role.name"
+									:texture="
+										roleAppearance(props.domainId, role.name)?.texture ??
+										(activeProfileId === role.id ? wornSkinTexture : undefined)
+									"
+									:variant="roleAppearance(props.domainId, role.name)?.variant"
+								/>
+								<span class="max-w-full truncate text-sm font-semibold text-contrast">{{
+									role.name
+								}}</span>
+								<span class="text-xs text-secondary">{{
+									activeProfileId === role.id ? '当前预览' : '切换预览'
+								}}</span>
+							</button>
+						</div>
+					</div>
 					<div
 						v-if="closet.skins.length === 0"
 						class="rounded-xl bg-bg-raised p-6 text-center text-secondary"
 					>
-						{{ formatMessage(messages.emptySkins) }}
+						{{
+							visibleRole
+								? '上方显示角色当前穿着。上传或收藏的皮肤会出现在这里。'
+								: formatMessage(messages.emptySkins)
+						}}
 					</div>
 					<div
 						v-else-if="visibleSkins.length === 0"

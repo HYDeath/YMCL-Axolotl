@@ -151,7 +151,25 @@ pub fn compute_update_plan(
         };
 
         if base_file.sha512 == file.sha512 {
-            continue; // unchanged
+            // A managed jar can vanish even when the pack version is current.
+            if file.policy == "managed"
+                && file.path.starts_with("mods/")
+                && file.path.ends_with(".jar")
+                && !local_hashes.contains_key(&file.path)
+                && !local_hashes
+                    .contains_key(&format!("{}.disabled", file.path))
+                && !locked.contains(file.path.as_str())
+                && !disabled.contains(file.path.as_str())
+                && is_feature_selected(base, file, &new_default_features)
+            {
+                plan.changes.push(PlannedChange {
+                    path: file.path.clone(),
+                    action: ChangeAction::Add,
+                    target_sha512: file.sha512.clone(),
+                    sources_needed: true,
+                });
+            }
+            continue;
         }
 
         if locked.contains(file.path.as_str())
@@ -330,6 +348,38 @@ mod tests {
                 from: "mods/old.jar".to_string()
             }
         );
+        assert!(plan.deletions.is_empty());
+    }
+
+    #[test]
+    fn same_release_restores_only_missing_enabled_managed_mods() {
+        let mut base = MipPackState::default();
+        let mut files = Vec::new();
+        for name in [
+            "restore", "disabled", "locked", "renamed", "custom", "seed",
+            "optional",
+        ] {
+            let path = format!("mods/{name}.jar");
+            base.files.insert(path.clone(), state_file(name));
+            let mut file = entry(&path, name);
+            if name == "seed" {
+                file.policy = "seed".into();
+            }
+            if name == "optional" {
+                file.feature = Some("extra".into());
+            }
+            files.push(file);
+        }
+        base.disabled_paths.push("mods/disabled.jar".into());
+        base.locked_paths.push("mods/locked.jar".into());
+        let local = local(&[
+            ("mods/renamed.jar.disabled", "renamed"),
+            ("mods/custom.jar", "different"),
+        ]);
+        let plan =
+            compute_update_plan(&base, &manifest(files), &local).unwrap();
+        assert_eq!(plan.changes.len(), 1);
+        assert_eq!(plan.changes[0].path, "mods/restore.jar");
         assert!(plan.deletions.is_empty());
     }
 

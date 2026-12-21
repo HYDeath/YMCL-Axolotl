@@ -229,7 +229,13 @@ async fn listen_with_listeners(
     }
     drop(socket_tx);
 
-    while auth_code.get_mut().unwrap().is_none() {
+    // A malformed browser request should be reported as a failed request, not
+    // poison the shared slot and panic the launcher on the next sign-in.
+    while auth_code
+        .get_mut()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_none()
+    {
         let client_socket = tokio::select! {
             biased;
             _ = cancel.cancelled() => break,
@@ -267,7 +273,9 @@ async fn listen_with_listeners(
 
     accept_tasks.shutdown().await;
 
-    Ok(auth_code.into_inner().unwrap())
+    Ok(auth_code
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
 /// Stops any active OAuth 2.0 authorization code grant flow reply listening HTTP servers.
@@ -355,7 +363,10 @@ async fn handle_reply(
     });
 
     let response = if let Some(auth_code) = auth_code {
-        *auth_code_out.lock().unwrap() = Some(auth_code);
+        let mut auth_code_slot = auth_code_out
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *auth_code_slot = Some(auth_code);
 
         hyper::Response::builder()
             .status(hyper::StatusCode::OK)
