@@ -28,6 +28,45 @@ export const ANNOUNCEMENT_CHANGE_TYPES: readonly AnnouncementChangeType[] = [
 
 export const launcherAnnouncements: readonly LauncherAnnouncement[] = [
 	{
+		id: 'launcher-2.2.6',
+		version: '2.2.6',
+		publishedAt: '2026-12-24',
+		title: {
+			'en-US': 'YMCL 2.2.6',
+			'zh-CN': 'YMCL 2.2.6',
+		},
+		changes: {
+			added: [
+				{
+					'en-US':
+						'Added a recheck button for official Minecraft accounts that are not activated yet. The status also refreshes when returning from the website.',
+					'zh-CN':
+						'新增正版账号「尚未开通」时的「重新检查」按钮，从官网返回启动器时也会自动刷新开通状态。',
+				},
+			],
+			changed: [
+				{
+					'en-US':
+						'Opening the Microsoft verification page now copies the code automatically and shows a reminder to paste it.',
+					'zh-CN':
+						'需要用验证码登录微软账号时，点击「打开验证页面」会自动复制验证码，并提示直接粘贴。',
+				},
+			],
+			fixed: [
+				{
+					'en-US':
+						'Fixed Microsoft sign-in on Windows asking for a verification code after the browser sign-in had already been completed.',
+					'zh-CN': '修复 Windows 上在浏览器登录微软账号后，还要再用验证码登录一次的问题。',
+				},
+				{
+					'en-US':
+						'Fixed the sign-in button staying disabled for a long time after a Microsoft account had been added.',
+					'zh-CN': '修复添加微软账号后，登录按钮长时间不能点击的问题。',
+				},
+			],
+		},
+	},
+	{
 		id: 'launcher-2.2.5',
 		version: '2.2.5',
 		publishedAt: '2026-11-15',
