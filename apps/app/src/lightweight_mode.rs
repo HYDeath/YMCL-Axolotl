@@ -4,7 +4,8 @@ use std::{
     sync::Mutex,
 };
 use tauri::{
-    AppHandle, Emitter, Listener, Manager, WebviewUrl, WebviewWindowBuilder,
+    AppHandle, Emitter, Listener, Manager, Runtime, WebviewUrl,
+    WebviewWindowBuilder,
     menu::{
         CheckMenuItem, IsMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu,
     },
@@ -507,6 +508,7 @@ pub fn lightweight_mode_enter(app: AppHandle) -> Result<(), String> {
 fn destroy_main_window(app: &AppHandle) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         window.destroy().map_err(|error| error.to_string())?;
+        crate::api::auth::abandon_device_login();
     }
     Ok(())
 }
@@ -558,7 +560,9 @@ fn create_main_window(app: &AppHandle, route: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn show_main_window(app: &AppHandle) -> Result<(), String> {
+pub(crate) fn show_main_window<R: Runtime>(
+    app: &AppHandle<R>,
+) -> Result<(), String> {
     if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
         window.show().map_err(|error| error.to_string())?;
         window.unminimize().map_err(|error| error.to_string())?;

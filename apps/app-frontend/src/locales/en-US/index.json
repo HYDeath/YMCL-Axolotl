@@ -11942,6 +11942,12 @@
 	"minecraft-account.official-link.open-website": {
 		"message": "Open website"
 	},
+	"minecraft-account.official-link.recheck": {
+		"message": "Check again"
+	},
+	"minecraft-account.official-link.rechecking": {
+		"message": "Checking…"
+	},
 	"minecraft-account.select-account": {
 		"message": "Select account"
 	},
@@ -11999,6 +12005,12 @@
 	"minecraft-login.browser": {
 		"message": "Use browser login"
 	},
+	"minecraft-login.browser-rejected": {
+		"message": "Microsoft did not accept this browser sign-in, so please use a code. The next sign-in goes straight to the code."
+	},
+	"minecraft-login.browser-rejected-before": {
+		"message": "The last browser sign-in was not accepted, so this one uses a code."
+	},
 	"minecraft-login.browser-reopen": {
 		"message": "Reopen sign-in"
 	},
@@ -12008,14 +12020,41 @@
 	"minecraft-login.device-code": {
 		"message": "Use device code"
 	},
+	"minecraft-login.device-copied": {
+		"message": "Code copied, just paste it"
+	},
+	"minecraft-login.device-copy": {
+		"message": "Copy code"
+	},
+	"minecraft-login.device-copy-failed": {
+		"message": "The code could not be copied. Select it above and copy it yourself."
+	},
+	"minecraft-login.device-declined": {
+		"message": "The sign-in was declined on the web page."
+	},
 	"minecraft-login.device-description": {
-		"message": "Open the page below on any device, then enter this code."
+		"message": "Open the page below, then paste this code to sign in."
+	},
+	"minecraft-login.device-error": {
+		"message": "The sign-in could not be completed. Try again, and check your network if it keeps failing."
 	},
 	"minecraft-login.device-expired": {
 		"message": "This device code expired. Start again to receive a new code."
 	},
+	"minecraft-login.device-finishing": {
+		"message": "Finishing sign-in…"
+	},
+	"minecraft-login.device-finishing-description": {
+		"message": "Microsoft has confirmed it. Reading your game account, please wait a moment."
+	},
+	"minecraft-login.device-restart": {
+		"message": "Get a new code"
+	},
 	"minecraft-login.device-starting": {
 		"message": "Requesting a device code..."
+	},
+	"minecraft-login.device-waiting": {
+		"message": "Waiting for you to confirm on the web page…"
 	},
 	"minecraft-login.open-verification": {
 		"message": "Open verification page"

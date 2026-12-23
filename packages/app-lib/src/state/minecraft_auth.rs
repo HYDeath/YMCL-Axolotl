@@ -30,7 +30,11 @@ use tokio::task;
 use url::Url;
 use uuid::Uuid;
 
+mod browser_login;
+mod device_login;
 mod yggdrasil;
+pub use browser_login::*;
+pub use device_login::*;
 pub use yggdrasil::*;
 
 #[derive(Debug, Clone, Copy)]
@@ -99,22 +103,6 @@ pub struct MinecraftLoginFlow {
     pub redirect_uri: String,
 }
 
-#[derive(Serialize, Deserialize, Debug)]
-pub struct MinecraftDeviceLoginFlow {
-    pub device_code: String,
-    pub user_code: String,
-    pub verification_uri: String,
-    pub expires_in: u64,
-    pub interval: u64,
-}
-
-#[derive(Serialize, Debug)]
-#[serde(tag = "status", rename_all = "snake_case")]
-pub enum MinecraftDeviceLoginPoll {
-    Pending { slow_down: bool },
-    Complete { credentials: Credentials },
-}
-
 #[tracing::instrument]
 pub async fn login_begin(
     exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
@@ -159,98 +147,6 @@ pub async fn browser_login_begin(
     login_begin_with_redirect(BROWSER_AUTH_REPLY_URL, exec).await
 }
 
-#[tracing::instrument]
-pub async fn device_login_begin() -> crate::Result<MinecraftDeviceLoginFlow> {
-    let mut query = HashMap::new();
-    query.insert("client_id", MICROSOFT_CLIENT_ID);
-    query.insert("scope", REQUESTED_SCOPE);
-
-    let res = auth_retry(|| {
-        INSECURE_REQWEST_CLIENT
-            .post("https://login.microsoftonline.com/consumers/oauth2/v2.0/devicecode")
-            .header("Accept", "application/json")
-            .form(&query)
-            .send()
-    })
-    .await
-    .map_err(|source| MinecraftAuthenticationError::Request {
-        source,
-        step: MinecraftAuthStep::GetOAuthToken,
-    })?;
-    let status = res.status();
-    let text = res.text().await.map_err(|source| {
-        MinecraftAuthenticationError::Request {
-            source,
-            step: MinecraftAuthStep::GetOAuthToken,
-        }
-    })?;
-
-    Ok(microsoft_response(
-        status,
-        &text,
-        MinecraftAuthStep::GetOAuthToken,
-        false,
-    )?)
-}
-
-#[tracing::instrument(skip_all)]
-pub async fn device_login_poll(
-    device_code: &str,
-    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
-) -> crate::Result<MinecraftDeviceLoginPoll> {
-    let mut query = HashMap::new();
-    query.insert("client_id", MICROSOFT_CLIENT_ID);
-    query.insert("device_code", device_code);
-    query.insert("grant_type", "urn:ietf:params:oauth:grant-type:device_code");
-
-    let res = auth_retry(|| {
-        INSECURE_REQWEST_CLIENT
-            .post(MICROSOFT_TOKEN_URL)
-            .header("Accept", "application/json")
-            .form(&query)
-            .send()
-    })
-    .await
-    .map_err(|source| MinecraftAuthenticationError::Request {
-        source,
-        step: MinecraftAuthStep::GetOAuthToken,
-    })?;
-    let status = res.status();
-    let current_date = get_date_header(res.headers());
-    let text = res.text().await.map_err(|source| {
-        MinecraftAuthenticationError::Request {
-            source,
-            step: MinecraftAuthStep::GetOAuthToken,
-        }
-    })?;
-
-    if let Ok(error) = serde_json::from_str::<MicrosoftOAuthError>(&text) {
-        if error.error == "authorization_pending" || error.error == "slow_down"
-        {
-            return Ok(MinecraftDeviceLoginPoll::Pending {
-                slow_down: error.error == "slow_down",
-            });
-        }
-    }
-
-    let token = microsoft_response(
-        status,
-        &text,
-        MinecraftAuthStep::GetOAuthToken,
-        false,
-    )?;
-    let credentials = finish_microsoft_login(
-        RequestWithDate {
-            date: current_date,
-            value: token,
-        },
-        exec,
-    )
-    .await?;
-
-    Ok(MinecraftDeviceLoginPoll::Complete { credentials })
-}
-
 #[tracing::instrument(skip_all)]
 pub async fn login_finish(
     code: &str,
@@ -265,21 +161,53 @@ pub async fn login_finish(
         )
         .as_error());
     }
-    let oauth_token =
-        oauth_token(code, &flow.verifier, &flow.redirect_uri).await?;
-    finish_microsoft_login(oauth_token, exec).await
+    let oauth_token = timed(
+        "microsoft token",
+        oauth_token(code, &flow.verifier, &flow.redirect_uri),
+    )
+    .await?;
+    let credentials = exchange_microsoft_login(oauth_token).await?;
+    credentials.upsert(exec).await?;
+    Ok(credentials)
 }
 
-async fn finish_microsoft_login(
-    oauth_token: RequestWithDate<OAuthToken>,
-    exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
-) -> crate::Result<Credentials> {
-    let xbl_token =
-        xbox_live_authorize(&oauth_token.value.access_token).await?;
-    let xsts_token = xsts_authorize_xbl(&xbl_token.value.token).await?;
-    let minecraft_token = minecraft_token(xsts_token.value).await?;
+/// Logs how long one step of a sign-in took, and nothing about its result
+/// beyond whether it succeeded.
+async fn timed<T, E>(
+    step: &'static str,
+    work: impl Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    let started = Instant::now();
+    let result = work.await;
+    tracing::info!(
+        step,
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        succeeded = result.is_ok(),
+        "Microsoft sign-in step finished"
+    );
+    result
+}
 
-    minecraft_entitlements(&minecraft_token.access_token).await?;
+/// Turns an approved Microsoft sign-in into Minecraft credentials, which the
+/// caller still has to store.
+async fn exchange_microsoft_login(
+    oauth_token: RequestWithDate<OAuthToken>,
+) -> crate::Result<Credentials> {
+    let xbl_token = timed(
+        "xbox live",
+        xbox_live_authorize(&oauth_token.value.access_token),
+    )
+    .await?;
+    let xsts_token =
+        timed("xsts", xsts_authorize_xbl(&xbl_token.value.token)).await?;
+    let minecraft_token =
+        timed("minecraft token", minecraft_token(xsts_token.value)).await?;
+
+    timed(
+        "minecraft ownership",
+        minecraft_entitlements(&minecraft_token.access_token),
+    )
+    .await?;
 
     let mut credentials = Credentials {
         account_id: None,
@@ -293,10 +221,13 @@ async fn finish_microsoft_login(
         yggdrasil: None,
     };
 
-    let online_profile = credentials
-        .online_profile()
-        .await
-        .ok_or(io::Error::other("Failed to fetch player profile"))?;
+    let online_profile = timed("minecraft profile", async {
+        credentials
+            .online_profile()
+            .await
+            .ok_or(io::Error::other("Failed to fetch player profile"))
+    })
+    .await?;
     credentials.offline_profile = MinecraftProfile {
         id: online_profile.id,
         name: online_profile.name.clone(),
@@ -306,8 +237,6 @@ async fn finish_microsoft_login(
         "microsoft:{}",
         credentials.offline_profile.id.as_hyphenated()
     ));
-
-    credentials.upsert(exec).await?;
 
     Ok(credentials)
 }
@@ -1582,6 +1511,16 @@ async fn xsts_authorize_xbl(
     .await
 }
 
+/// The body of a failed token request, for its error message. A successful
+/// reply holds the token itself, so its body is left out.
+fn without_tokens(status: StatusCode, body: String) -> String {
+    if status.is_success() {
+        "[redacted]".to_string()
+    } else {
+        body
+    }
+}
+
 async fn send_xbox_json_request<T: DeserializeOwned>(
     url: &str,
     body: serde_json::Value,
@@ -1605,7 +1544,7 @@ async fn send_xbox_json_request<T: DeserializeOwned>(
     let value = serde_json::from_str(&text).map_err(|source| {
         MinecraftAuthenticationError::DeserializeResponse {
             source,
-            raw: text,
+            raw: without_tokens(status, text),
             step,
             status_code: status,
         }
@@ -1668,7 +1607,7 @@ async fn minecraft_token(
     serde_json::from_str(&text).map_err(|source| {
         MinecraftAuthenticationError::DeserializeResponse {
             source,
-            raw: text,
+            raw: without_tokens(status, text),
             step: MinecraftAuthStep::MinecraftToken,
             status_code: status,
         }
@@ -1928,7 +1867,7 @@ struct MinecraftEntitlement {
     name: String,
 }
 
-#[tracing::instrument]
+#[tracing::instrument(skip_all)]
 async fn minecraft_entitlements(
     token: &str,
 ) -> Result<MinecraftEntitlements, MinecraftAuthenticationError> {
@@ -2027,52 +1966,117 @@ pub struct DeviceTokenKey {
 #[cfg(test)]
 mod token_tracing_tests {
     use super::*;
+    use futures::FutureExt;
+    use std::fmt::Write;
     use tracing_subscriber::layer::{Context, SubscriberExt};
     use tracing_subscriber::{Layer, Registry};
 
-    #[derive(Clone, Default)]
-    struct TokenSpanFields(Arc<std::sync::Mutex<Option<Vec<String>>>>);
+    const SECRET: &str = "token-must-not-be-logged";
 
-    impl Layer<Registry> for TokenSpanFields {
+    /// Collects everything spans and events would write to the log.
+    #[derive(Clone, Default)]
+    struct LogText(Arc<std::sync::Mutex<String>>);
+
+    impl LogText {
+        fn capture<T>(&self, work: impl FnOnce() -> T) -> T {
+            let subscriber = Registry::default().with(self.clone());
+            tracing::subscriber::with_default(subscriber, work)
+        }
+
+        fn text(&self) -> String {
+            self.0.lock().unwrap().clone()
+        }
+    }
+
+    impl tracing::field::Visit for LogText {
+        fn record_debug(
+            &mut self,
+            field: &tracing::field::Field,
+            value: &dyn std::fmt::Debug,
+        ) {
+            writeln!(self.0.lock().unwrap(), "{field}={value:?}").unwrap();
+        }
+    }
+
+    impl Layer<Registry> for LogText {
         fn on_new_span(
             &self,
             attributes: &tracing::span::Attributes<'_>,
             _id: &tracing::span::Id,
             _context: Context<'_, Registry>,
         ) {
-            if attributes.metadata().name() == "minecraft_token" {
-                *self.0.lock().unwrap() = Some(
-                    attributes
-                        .metadata()
-                        .fields()
-                        .iter()
-                        .map(|field| field.name().to_string())
-                        .collect(),
-                );
-            }
+            writeln!(
+                self.0.lock().unwrap(),
+                "span={}",
+                attributes.metadata().name()
+            )
+            .unwrap();
+            attributes.record(&mut self.clone());
+        }
+
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            _context: Context<'_, Registry>,
+        ) {
+            event.record(&mut self.clone());
         }
     }
 
     #[test]
-    fn minecraft_token_span_does_not_record_credentials() {
-        let captured = TokenSpanFields::default();
-        let subscriber = Registry::default().with(captured.clone());
-        let result = tracing::subscriber::with_default(subscriber, || {
-            futures::executor::block_on(minecraft_token(DeviceToken {
-                issue_instant: Utc::now(),
-                not_after: Utc::now() + Duration::hours(1),
-                token: "xbox-token-must-not-be-logged".to_string(),
-                display_claims: HashMap::new(),
-            }))
+    fn a_timed_step_logs_its_duration_but_no_credentials() {
+        let log = LogText::default();
+        let result = log.capture(|| {
+            futures::executor::block_on(timed(
+                "minecraft token",
+                minecraft_token(DeviceToken {
+                    issue_instant: Utc::now(),
+                    not_after: Utc::now() + Duration::hours(1),
+                    token: SECRET.to_string(),
+                    display_claims: HashMap::new(),
+                }),
+            ))
         });
 
         assert!(matches!(
             result,
             Err(MinecraftAuthenticationError::NoUserHash)
         ));
-        let fields = captured.0.lock().unwrap();
-        let fields = fields.as_ref().expect("minecraft_token span was created");
-        assert!(fields.is_empty(), "credential span fields: {fields:?}");
+        let text = log.text();
+        assert!(text.contains("span=minecraft_token"), "{text}");
+        assert!(text.contains(r#"step="minecraft token""#), "{text}");
+        assert!(text.contains("elapsed_ms="), "{text}");
+        assert!(text.contains("succeeded=false"), "{text}");
+        assert!(!text.contains(SECRET), "{text}");
+    }
+
+    #[tokio::test]
+    async fn sign_in_steps_do_not_record_their_tokens() {
+        let log = LogText::default();
+        log.capture(|| {
+            drop(xbox_live_authorize(SECRET).now_or_never());
+            drop(xsts_authorize_xbl(SECRET).now_or_never());
+            drop(minecraft_entitlements(SECRET).now_or_never());
+            drop(minecraft_profile(SECRET).now_or_never());
+        });
+
+        let text = log.text();
+        for step in [
+            "xbox_live_authorize",
+            "xsts_authorize_xbl",
+            "minecraft_entitlements",
+            "minecraft_profile",
+        ] {
+            assert!(text.contains(&format!("span={step}")), "{text}");
+        }
+        assert!(!text.contains(SECRET), "{text}");
+    }
+
+    #[test]
+    fn only_failed_token_replies_keep_their_body() {
+        let body = || SECRET.to_string();
+        assert_eq!(without_tokens(StatusCode::OK, body()), "[redacted]");
+        assert_eq!(without_tokens(StatusCode::UNAUTHORIZED, body()), SECRET);
     }
 }
 

@@ -1,12 +1,17 @@
 use crate::api::Result;
 use crate::api::oauth_utils::auth_code_reply;
 use crate::api::oauth_utils::login_attempts::{LoginAttempt, LoginAttempts};
+use crate::lightweight_mode::show_main_window;
 use chrono::{Duration, Utc};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration as StdDuration;
 use tauri::plugin::TauriPlugin;
 use tauri::{Emitter, Manager, Runtime, UserAttentionType};
 use tauri_plugin_opener::OpenerExt;
+use theseus::prelude::minecraft_auth::{
+    DeviceLoginEvent, DeviceLoginOutcome, MicrosoftLoginRoute,
+};
 use theseus::prelude::*;
 use tokio::sync::mpsc;
 
@@ -18,8 +23,8 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
             set_mojang_auth_use_mirror,
             login,
             cancel_login,
-            begin_device_login,
-            poll_device_login,
+            device_login,
+            cancel_device_login,
             begin_yggdrasil_login,
             finish_yggdrasil_login,
             list_yggdrasil_saved_logins,
@@ -79,6 +84,7 @@ enum MinecraftLoginAlternative {
 const BROWSER_LOGIN_PORT: u16 = 53682;
 
 static LOGIN_ATTEMPTS: LoginAttempts = LoginAttempts::new();
+static DEVICE_LOGIN_ATTEMPTS: LoginAttempts = LoginAttempts::new();
 
 /// A Microsoft sign-in the user has approved but that is not exchanged yet.
 struct ApprovedLogin {
@@ -107,16 +113,55 @@ struct LoginPhaseEvent {
     phase: LoginPhase,
 }
 
+/// Why a sign-in continues with a device code.
+#[derive(Clone, Copy, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum DeviceLoginReason {
+    /// The user asked for a code.
+    Requested,
+    /// Microsoft has just refused the browser sign-in.
+    BrowserRejected,
+    /// Microsoft refused an earlier browser sign-in of this launcher version.
+    BrowserRejectedBefore,
+}
+
+#[derive(Clone, Copy, Serialize)]
+struct DeviceLoginRequest {
+    reason: DeviceLoginReason,
+}
+
+fn request_device_login<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    reason: DeviceLoginReason,
+) -> Result<()> {
+    app.emit(
+        "minecraft-device-login-requested",
+        DeviceLoginRequest { reason },
+    )?;
+    Ok(())
+}
+
+/// Brings the launcher back from behind the browser. Windows ignores a focus
+/// request for a minimized window, so the window is restored first.
+fn return_to_launcher<R: Runtime>(app: &tauri::AppHandle<R>) {
+    if let Err(error) = show_main_window(app) {
+        tracing::warn!("Could not bring the launcher to the front: {error}");
+    }
+}
+
 /// Signs in to a Microsoft account, resolving to `None` when the user closes
 /// the window, cancels, or continues with a device code instead.
 ///
 /// `attempt_id` is echoed in `minecraft-login-phase` events so that the
 /// frontend can ignore the events of an attempt it has already replaced.
+/// `use_browser` is the user asking for the browser, even if Microsoft refused
+/// it before.
 #[tauri::command]
 pub async fn login<R: Runtime>(
     app: tauri::AppHandle<R>,
     trouble_links: MinecraftLoginTroubleLinks,
     attempt_id: u32,
+    use_browser: bool,
 ) -> Result<Option<Credentials>> {
     let attempt = LOGIN_ATTEMPTS.begin().await;
     let emit_phase = |phase| {
@@ -129,10 +174,25 @@ pub async fn login<R: Runtime>(
     let mut used_browser = false;
     // The embedded Windows sign-in WebView shares the main event loop.
     // Hand off to the system browser before creating any secondary window.
-    let outcome = if cfg!(target_os = "windows") {
-        LoginWindowOutcome::Alternative(MinecraftLoginAlternative::Browser)
-    } else {
-        wait_for_login_window(&app, trouble_links, &attempt).await?
+    let route = minecraft_auth::microsoft_login_route(
+        cfg!(target_os = "windows"),
+        use_browser,
+    )
+    .await?;
+    let outcome = match route {
+        MicrosoftLoginRoute::Window => {
+            wait_for_login_window(&app, trouble_links, &attempt).await?
+        }
+        MicrosoftLoginRoute::Browser => {
+            LoginWindowOutcome::Alternative(MinecraftLoginAlternative::Browser)
+        }
+        MicrosoftLoginRoute::DeviceCode => {
+            request_device_login(
+                &app,
+                DeviceLoginReason::BrowserRejectedBefore,
+            )?;
+            return Ok(None);
+        }
     };
     let approved = match outcome {
         LoginWindowOutcome::Approved(approved) => approved,
@@ -147,7 +207,7 @@ pub async fn login<R: Runtime>(
         LoginWindowOutcome::Alternative(
             MinecraftLoginAlternative::DeviceCode,
         ) => {
-            app.emit("minecraft-device-login-requested", ())?;
+            request_device_login(&app, DeviceLoginReason::Requested)?;
             return Ok(None);
         }
         LoginWindowOutcome::Closed => return Ok(None),
@@ -164,8 +224,8 @@ pub async fn login<R: Runtime>(
         approved.flow,
     )
     .await;
-    if used_browser && let Some(main_window) = app.get_webview_window("main") {
-        main_window.set_focus().ok();
+    if used_browser {
+        return_to_launcher(&app);
     }
 
     match result {
@@ -175,10 +235,17 @@ pub async fn login<R: Runtime>(
             tracing::warn!(
                 "Microsoft rejected the desktop redirect (AADSTS70002); switching to device code"
             );
-            app.emit("minecraft-device-login-requested", ())?;
+            minecraft_auth::record_browser_login(false).await;
+            request_device_login(&app, DeviceLoginReason::BrowserRejected)?;
             Ok(None)
         }
-        other => Ok(Some(other?)),
+        Ok(credentials) => {
+            if used_browser {
+                minecraft_auth::record_browser_login(true).await;
+            }
+            Ok(Some(credentials))
+        }
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -380,17 +447,50 @@ async fn wait_for_browser_login<R: Runtime>(
     }))
 }
 
+/// Signs in to a Microsoft account with a code the user enters on Microsoft's
+/// page. `on_event` receives the code, then the approval.
 #[tauri::command]
-pub async fn begin_device_login()
--> Result<minecraft_auth::MinecraftDeviceLoginFlow> {
-    Ok(minecraft_auth::begin_device_login().await?)
+pub async fn device_login<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    on_event: tauri::ipc::Channel<DeviceLoginEvent>,
+) -> Result<DeviceLoginOutcome> {
+    let attempt = DEVICE_LOGIN_ATTEMPTS.begin().await;
+    let cancel = attempt.cancellation().clone();
+    let approved = AtomicBool::new(false);
+    let result = minecraft_auth::device_login(
+        &cancel,
+        |event| {
+            if event == DeviceLoginEvent::Approved {
+                approved.store(true, Ordering::Relaxed);
+            }
+            on_event.send(event).ok();
+        },
+        || attempt.accept(),
+    )
+    .await;
+
+    if let Err(error) = &result {
+        tracing::warn!("Microsoft sign-in with a code failed: {error}");
+    }
+    let cancelled = matches!(result, Ok(DeviceLoginOutcome::Cancelled));
+    if approved.load(Ordering::Relaxed) && !cancelled {
+        return_to_launcher(&app);
+    }
+    Ok(result?)
 }
 
+/// Cancels the device-code sign-in, after which it no longer signs in, even if
+/// the user approves the code. Returns `false` when there was nothing left to
+/// cancel.
 #[tauri::command]
-pub async fn poll_device_login(
-    device_code: String,
-) -> Result<minecraft_auth::MinecraftDeviceLoginPoll> {
-    Ok(minecraft_auth::poll_device_login(&device_code).await?)
+pub async fn cancel_device_login() -> Result<bool> {
+    Ok(DEVICE_LOGIN_ATTEMPTS.cancel().await)
+}
+
+/// Ends the device-code sign-in whose dialog is gone with the main window, so
+/// that approving its code later does not sign in unseen.
+pub fn abandon_device_login() {
+    tauri::async_runtime::spawn(DEVICE_LOGIN_ATTEMPTS.cancel());
 }
 
 #[tauri::command]

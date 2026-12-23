@@ -3,7 +3,7 @@
  * So, for example, addDefaultInstance creates a blank instance object, where the Rust struct is serialized,
  *  and deserialized into a usable JS object.
  */
-import { invoke } from '@tauri-apps/api/core'
+import { Channel, invoke } from '@tauri-apps/api/core'
 
 // Example function:
 // User goes to auth_url to complete flow, and when completed, authenticate_await_completion() returns the credentials
@@ -30,15 +30,16 @@ export async function check_mojang_services() {
 }
 
 /**
- * Authenticate a user with Hydra - part 1.
- * This begins the authentication flow quasi-synchronously.
+ * Signs in to a Microsoft account, resolving to `null` when the user closes or
+ * cancels the sign-in, or when it continues with a code instead.
  *
- * @returns {Promise<DeviceLoginSuccess>} A DeviceLoginSuccess object with two relevant fields:
- * @property {string} verification_uri - The URL to go to complete the flow.
- * @property {string} user_code - The code to enter on the verification_uri page.
+ * @param {{ trouble: string, browserLogin: string, deviceCode: string }} troubleLinks
+ * @param {{ attemptId?: number, useBrowser?: boolean }} [options] `attemptId` is
+ * echoed in the progress events; `useBrowser` asks for the browser even if
+ * Microsoft refused it before.
  */
-export async function login(troubleLinks, attemptId) {
-	return await invoke('plugin:auth|login', { troubleLinks, attemptId })
+export async function login(troubleLinks, { attemptId = 0, useBrowser = false } = {}) {
+	return await invoke('plugin:auth|login', { troubleLinks, attemptId, useBrowser })
 }
 
 /**
@@ -49,12 +50,24 @@ export async function cancel_login() {
 	return await invoke('plugin:auth|cancel_login')
 }
 
-export async function begin_device_login() {
-	return await invoke('plugin:auth|begin_device_login')
+/**
+ * Signs in to a Microsoft account with a code the user enters on Microsoft's page.
+ * @template T
+ * @param {(event: import('@/composables/use-device-login').DeviceLoginEvent) => void} onEvent
+ * @returns {Promise<import('@/composables/use-device-login').DeviceLoginOutcome<T>>}
+ */
+export async function device_login(onEvent) {
+	const events = new Channel()
+	events.onmessage = onEvent
+	return await invoke('plugin:auth|device_login', { onEvent: events })
 }
 
-export async function poll_device_login(deviceCode) {
-	return await invoke('plugin:auth|poll_device_login', { deviceCode })
+/**
+ * Cancels the sign-in with a code, which can then no longer sign in.
+ * @returns {Promise<boolean>} Whether there was still something to cancel
+ */
+export async function cancel_device_login() {
+	return await invoke('plugin:auth|cancel_device_login')
 }
 
 export async function begin_yggdrasil_login(apiRoot, login, password) {

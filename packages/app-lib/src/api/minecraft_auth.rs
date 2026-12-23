@@ -4,6 +4,7 @@ use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
 use serde::Serialize;
 use std::time::Duration;
+use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use crate::State;
@@ -12,7 +13,8 @@ use crate::state::{
     Credentials, MinecraftAccountType, MinecraftProfile, YggdrasilAccount,
 };
 pub use crate::state::{
-    MinecraftDeviceLoginFlow, MinecraftDeviceLoginPoll, MinecraftLoginFlow,
+    DeviceLoginEvent, DeviceLoginOutcome, MicrosoftLoginRoute,
+    MinecraftLoginFlow,
 };
 use crate::util::fetch::INSECURE_REQWEST_CLIENT;
 use crate::util::mojang::{mojang_service_url, should_use_mojang_mirror};
@@ -103,17 +105,59 @@ pub async fn begin_browser_login() -> crate::Result<MinecraftLoginFlow> {
     crate::state::browser_login_begin(&state.pool).await
 }
 
-#[tracing::instrument]
-pub async fn begin_device_login() -> crate::Result<MinecraftDeviceLoginFlow> {
-    crate::state::device_login_begin().await
+/// Signs in with a code the user enters on Microsoft's page. Nothing is stored
+/// once `cancel` fires or `accept` returns `false`.
+#[tracing::instrument(skip_all)]
+pub async fn device_login(
+    cancel: &CancellationToken,
+    on_event: impl Fn(DeviceLoginEvent),
+    accept: impl FnOnce() -> bool,
+) -> crate::Result<DeviceLoginOutcome> {
+    let state = State::get().await?;
+    crate::state::device_login(cancel, on_event, accept, &state.pool).await
 }
 
-#[tracing::instrument(skip_all)]
-pub async fn poll_device_login(
-    device_code: &str,
-) -> crate::Result<MinecraftDeviceLoginPoll> {
+/// Picks how a Microsoft sign-in starts. `prefers_browser` is set where the
+/// launcher signs in through the browser instead of its own window.
+#[tracing::instrument]
+pub async fn microsoft_login_route(
+    prefers_browser: bool,
+    browser_requested: bool,
+) -> crate::Result<MicrosoftLoginRoute> {
     let state = State::get().await?;
-    crate::state::device_login_poll(device_code, &state.pool).await
+    let browser_rejected = crate::state::browser_login_rejected(
+        &state.directories.settings_dir,
+        env!("CARGO_PKG_VERSION"),
+    )
+    .await;
+    Ok(crate::state::microsoft_login_route(
+        prefers_browser,
+        browser_requested,
+        browser_rejected,
+    ))
+}
+
+/// Records whether Microsoft accepted the launcher's browser sign-in. A sign-in
+/// works without the record, so failing to write it is only logged.
+#[tracing::instrument]
+pub async fn record_browser_login(accepted: bool) {
+    let record = async {
+        let state = State::get().await?;
+        let dir = &state.directories.settings_dir;
+        if accepted {
+            crate::state::forget_browser_login_rejected(dir).await?;
+        } else {
+            crate::state::remember_browser_login_rejected(
+                dir,
+                env!("CARGO_PKG_VERSION"),
+            )
+            .await?;
+        }
+        crate::Result::Ok(())
+    };
+    if let Err(error) = record.await {
+        tracing::warn!("Could not record the browser sign-in result: {error}");
+    }
 }
 
 pub fn needs_device_login(error: &crate::Error) -> bool {

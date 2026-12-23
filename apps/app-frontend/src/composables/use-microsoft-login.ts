@@ -13,8 +13,11 @@ export interface MicrosoftLoginPhaseEvent {
 }
 
 interface MicrosoftLoginBackend<T> {
-	/** Resolves to `null` when the sign-in was closed or cancelled. */
-	start: (attemptId: number) => Promise<T | null>
+	/**
+	 * Resolves to `null` when the sign-in was closed, cancelled or continues with
+	 * a code. `useBrowser` is set when the user asked for the browser.
+	 */
+	start: (attemptId: number, useBrowser: boolean) => Promise<T | null>
 	/** Resolves to `false` when there was nothing left to cancel. */
 	cancel: () => Promise<boolean>
 }
@@ -28,11 +31,11 @@ export function useMicrosoftLogin<T>(backend: MicrosoftLoginBackend<T>) {
 	const cancelling = ref(false)
 	let currentAttempt = 0
 
-	async function run(): Promise<T | null> {
+	async function run(useBrowser: boolean): Promise<T | null> {
 		const attemptId = ++currentAttempt
 		phase.value = 'window'
 		try {
-			return await backend.start(attemptId)
+			return await backend.start(attemptId, useBrowser)
 		} catch (error) {
 			if (attemptId !== currentAttempt) return null
 			throw error
@@ -60,10 +63,10 @@ export function useMicrosoftLogin<T>(backend: MicrosoftLoginBackend<T>) {
 	}
 
 	/** Starts a sign-in, replacing one that is waiting for the browser. */
-	async function start(): Promise<T | null> {
+	async function start(useBrowser = false): Promise<T | null> {
 		if (phase.value === 'window' || phase.value === 'finishing') return null
 		if (!(await cancel())) return null
-		return await run()
+		return await run(useBrowser)
 	}
 
 	function onPhase(event: MicrosoftLoginPhaseEvent) {

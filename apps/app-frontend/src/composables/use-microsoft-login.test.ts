@@ -6,14 +6,15 @@ import { useMicrosoftLogin } from './use-microsoft-login.ts'
 function setup() {
 	const attempts: {
 		id: number
+		useBrowser: boolean
 		resolve: (account: string | null) => void
 		reject: (error: Error) => void
 	}[] = []
 	let cancelResult = true
 	const login = useMicrosoftLogin<string>({
-		start: (id) =>
+		start: (id, useBrowser) =>
 			new Promise((resolve, reject) => {
-				attempts.push({ id, resolve, reject })
+				attempts.push({ id, useBrowser, resolve, reject })
 			}),
 		cancel: async () => cancelResult,
 	})
@@ -98,4 +99,17 @@ test('a failed sign-in reports its error and returns to idle', async () => {
 	attempts[0].reject(new Error('failed'))
 	await assert.rejects(result, /failed/)
 	assert.equal(login.phase.value, 'idle')
+})
+
+test('only a sign-in started for the browser asks the backend for it', async () => {
+	const { login, attempts } = setup()
+	void login.start()
+	await settle()
+	login.onPhase({ attemptId: attempts[0].id, phase: 'browser' })
+	void login.start(true)
+	await settle()
+	assert.deepEqual(
+		attempts.map(({ useBrowser }) => useBrowser),
+		[false, true],
+	)
 })

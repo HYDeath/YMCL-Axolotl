@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { ExternalIcon } from '@modrinth/assets'
+import { CheckIcon, CopyIcon, ExternalIcon, RefreshCwIcon, SpinnerIcon } from '@modrinth/assets'
 import { ButtonStyled, defineMessages, useVIntl } from '@modrinth/ui'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onUnmounted, ref } from 'vue'
 
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
-import { begin_device_login, poll_device_login } from '@/helpers/auth'
+import { useDeviceLogin } from '@/composables/use-device-login'
+import { cancel_device_login, device_login } from '@/helpers/auth'
+import { handleSevereError } from '@/store/error.js'
 
 type MinecraftCredential = {
 	account_id: string
@@ -16,152 +18,222 @@ type MinecraftCredential = {
 	}
 }
 
-type DeviceLoginFlow = {
-	device_code: string
-	user_code: string
-	verification_uri: string
-	expires_in: number
-	interval: number
-}
-
-type DeviceLoginPoll =
-	| { status: 'pending'; slow_down: boolean }
-	| { status: 'complete'; credentials: MinecraftCredential }
+/** Why the sign-in continues with a code instead of the browser. */
+export type DeviceLoginReason = 'requested' | 'browser_rejected' | 'browser_rejected_before'
 
 const emit = defineEmits<{
 	complete: [credentials: MinecraftCredential]
+	useBrowser: []
 }>()
 
 const { formatMessage } = useVIntl()
 const modal = ref<InstanceType<typeof ModalWrapper> | null>(null)
-const busy = ref(false)
-let deviceAttempt = 0
-const deviceFlow = ref<DeviceLoginFlow | null>(null)
-const deviceError = ref<string | null>(null)
-let devicePollTimer: ReturnType<typeof setTimeout> | undefined
-let deviceExpiresAt = 0
+const reason = ref<DeviceLoginReason>('requested')
+const { phase, failure, code, copied, start, cancel, copyCode, openVerification } =
+	useDeviceLogin<MinecraftCredential>({
+		signIn: device_login,
+		cancel: cancel_device_login,
+		copy: (text) => navigator.clipboard.writeText(text),
+		open: openUrl,
+	})
 
 const messages = defineMessages({
 	title: { id: 'minecraft-login.title', defaultMessage: 'Sign in to Minecraft' },
+	browserRejected: {
+		id: 'minecraft-login.browser-rejected',
+		defaultMessage:
+			'Microsoft did not accept this browser sign-in, so please use a code. The next sign-in goes straight to the code.',
+	},
+	browserRejectedBefore: {
+		id: 'minecraft-login.browser-rejected-before',
+		defaultMessage: 'The last browser sign-in was not accepted, so this one uses a code.',
+	},
 	deviceStarting: {
 		id: 'minecraft-login.device-starting',
 		defaultMessage: 'Requesting a device code...',
 	},
 	deviceDescription: {
 		id: 'minecraft-login.device-description',
-		defaultMessage: 'Open the page below on any device, then enter this code.',
+		defaultMessage: 'Open the page below, then paste this code to sign in.',
+	},
+	deviceWaiting: {
+		id: 'minecraft-login.device-waiting',
+		defaultMessage: 'Waiting for you to confirm on the web page…',
+	},
+	deviceCopied: {
+		id: 'minecraft-login.device-copied',
+		defaultMessage: 'Code copied, just paste it',
+	},
+	deviceCopyFailed: {
+		id: 'minecraft-login.device-copy-failed',
+		defaultMessage: 'The code could not be copied. Select it above and copy it yourself.',
+	},
+	deviceCopy: { id: 'minecraft-login.device-copy', defaultMessage: 'Copy code' },
+	deviceFinishing: {
+		id: 'minecraft-login.device-finishing',
+		defaultMessage: 'Finishing sign-in…',
+	},
+	deviceFinishingDescription: {
+		id: 'minecraft-login.device-finishing-description',
+		defaultMessage: 'Microsoft has confirmed it. Reading your game account, please wait a moment.',
 	},
 	deviceExpired: {
 		id: 'minecraft-login.device-expired',
 		defaultMessage: 'This device code expired. Start again to receive a new code.',
 	},
+	deviceDeclined: {
+		id: 'minecraft-login.device-declined',
+		defaultMessage: 'The sign-in was declined on the web page.',
+	},
+	deviceError: {
+		id: 'minecraft-login.device-error',
+		defaultMessage:
+			'The sign-in could not be completed. Try again, and check your network if it keeps failing.',
+	},
+	deviceRestart: { id: 'minecraft-login.device-restart', defaultMessage: 'Get a new code' },
 	openVerification: {
 		id: 'minecraft-login.open-verification',
 		defaultMessage: 'Open verification page',
 	},
+	browserLogin: { id: 'minecraft-login.browser', defaultMessage: 'Use browser login' },
 })
 
-const verificationUrl = computed(() => deviceFlow.value?.verification_uri ?? '')
+const notice = computed(() => {
+	if (reason.value === 'browser_rejected') return formatMessage(messages.browserRejected)
+	if (reason.value === 'browser_rejected_before')
+		return formatMessage(messages.browserRejectedBefore)
+	return null
+})
 
-function clearDevicePolling() {
-	if (devicePollTimer !== undefined) {
-		clearTimeout(devicePollTimer)
-		devicePollTimer = undefined
+const failureText = computed(() => {
+	switch (failure.value) {
+		case 'expired':
+			return formatMessage(messages.deviceExpired)
+		case 'declined':
+			return formatMessage(messages.deviceDeclined)
+		default:
+			return formatMessage(messages.deviceError)
 	}
-}
-
-/** Also abandons the current attempt, so its late replies no longer touch this dialog. */
-function resetDeviceLogin() {
-	deviceAttempt++
-	busy.value = false
-	clearDevicePolling()
-	deviceFlow.value = null
-	deviceError.value = null
-	deviceExpiresAt = 0
-}
+})
 
 function hide() {
-	resetDeviceLogin()
+	void cancel()
 	modal.value?.hide()
 }
 
-function showDeviceLogin() {
-	resetDeviceLogin()
-	modal.value?.show()
-	void startDeviceLogin()
-}
-
-async function pollDeviceLogin(delay: number, attempt: number) {
-	const deviceCode = deviceFlow.value?.device_code
-	if (!deviceCode || Date.now() >= deviceExpiresAt) {
-		deviceError.value = formatMessage(messages.deviceExpired)
-		return
-	}
-
+async function signIn() {
 	try {
-		const result = (await poll_device_login(deviceCode)) as DeviceLoginPoll
-		if (result.status === 'complete') {
-			emit('complete', result.credentials)
-			if (attempt === deviceAttempt) hide()
+		const credentials = await start()
+		if (!credentials) {
+			if (phase.value === 'idle') modal.value?.hide()
 			return
 		}
-		if (attempt !== deviceAttempt) return
-		const nextDelay = result.slow_down ? delay + 5000 : delay
-		devicePollTimer = setTimeout(() => void pollDeviceLogin(nextDelay, attempt), nextDelay)
+		modal.value?.hide()
+		emit('complete', credentials)
 	} catch (error) {
-		if (attempt !== deviceAttempt) return
-		deviceError.value = error instanceof Error ? error.message : String(error)
+		modal.value?.hide()
+		handleSevereError(error)
 	}
 }
 
-async function openDeviceVerification() {
-	if (!verificationUrl.value) return
-	await openUrl(verificationUrl.value)
+async function showDeviceLogin(why: DeviceLoginReason = 'requested') {
+	await cancel()
+	reason.value = why
+	modal.value?.show()
+	void signIn()
 }
 
-async function startDeviceLogin() {
-	const attempt = deviceAttempt
-	busy.value = true
-	deviceError.value = null
+async function openPage() {
 	try {
-		const flow = (await begin_device_login()) as DeviceLoginFlow
-		if (attempt !== deviceAttempt) return
-		deviceFlow.value = flow
-		deviceExpiresAt = Date.now() + flow.expires_in * 1000
-		void pollDeviceLogin(Math.max(flow.interval, 1) * 1000, attempt)
+		await openVerification()
 	} catch (error) {
-		if (attempt !== deviceAttempt) return
-		deviceError.value = error instanceof Error ? error.message : String(error)
-	} finally {
-		if (attempt === deviceAttempt) busy.value = false
+		handleSevereError(error)
 	}
 }
 
-onUnmounted(resetDeviceLogin)
+function switchToBrowser() {
+	hide()
+	emit('useBrowser')
+}
+
+onUnmounted(cancel)
 
 defineExpose({ showDeviceLogin, hide })
 </script>
 
 <template>
-	<ModalWrapper ref="modal" :header="formatMessage(messages.title)" :on-hide="resetDeviceLogin">
-		<div class="flex min-w-[24rem] flex-col gap-4">
-			<template v-if="deviceFlow">
-				<p class="m-0 text-secondary">{{ formatMessage(messages.deviceDescription) }}</p>
-				<ButtonStyled>
-					<button @click="openDeviceVerification">
-						<ExternalIcon /> {{ formatMessage(messages.openVerification) }}
-					</button>
-				</ButtonStyled>
-				<code
-					class="rounded-xl bg-surface-3 px-4 py-3 text-center text-xl font-bold tracking-[0.18em] text-contrast"
-				>
-					{{ deviceFlow.user_code }}
-				</code>
-				<p v-if="deviceError" class="m-0 text-sm text-red">{{ deviceError }}</p>
-			</template>
+	<ModalWrapper ref="modal" :header="formatMessage(messages.title)" :on-hide="cancel">
+		<div class="flex w-[24rem] max-w-full flex-col gap-4">
+			<div v-if="phase === 'finishing'" class="flex flex-col gap-2 py-4 text-center" role="status">
+				<span class="flex items-center justify-center gap-2 text-lg font-semibold text-contrast">
+					<SpinnerIcon class="size-5 shrink-0 animate-spin" />
+					{{ formatMessage(messages.deviceFinishing) }}
+				</span>
+				<span class="text-sm text-secondary">
+					{{ formatMessage(messages.deviceFinishingDescription) }}
+				</span>
+			</div>
 			<template v-else>
-				<p v-if="busy" class="m-0 text-secondary">{{ formatMessage(messages.deviceStarting) }}</p>
-				<p v-if="deviceError" class="m-0 text-sm text-red">{{ deviceError }}</p>
+				<p v-if="notice" class="m-0 text-sm text-orange">{{ notice }}</p>
+				<template v-if="phase === 'failed'">
+					<p class="m-0 text-red" role="alert">{{ failureText }}</p>
+					<ButtonStyled color="brand">
+						<button @click="signIn()">
+							<RefreshCwIcon />
+							{{ formatMessage(messages.deviceRestart) }}
+						</button>
+					</ButtonStyled>
+				</template>
+				<template v-else-if="code">
+					<p class="m-0 text-secondary">{{ formatMessage(messages.deviceDescription) }}</p>
+					<div
+						class="flex items-center gap-2 rounded-xl border border-solid border-surface-5 bg-surface-2 px-4 py-3"
+					>
+						<code
+							class="min-w-0 flex-1 select-all bg-transparent text-center text-xl font-bold tracking-[0.18em] text-contrast"
+							>{{ code.user_code }}</code
+						>
+						<button
+							v-tooltip="formatMessage(messages.deviceCopy)"
+							type="button"
+							class="button-base flex cursor-pointer border-0 bg-transparent p-1.5 text-secondary hover:text-brand"
+							:aria-label="formatMessage(messages.deviceCopy)"
+							@click="copyCode()"
+						>
+							<CopyIcon />
+						</button>
+					</div>
+					<p
+						v-if="copied !== null"
+						class="m-0 flex items-center gap-1.5 text-sm font-semibold"
+						:class="copied ? 'text-green' : 'text-orange'"
+						role="status"
+					>
+						<CheckIcon v-if="copied" class="shrink-0" />
+						{{ formatMessage(copied ? messages.deviceCopied : messages.deviceCopyFailed) }}
+					</p>
+					<ButtonStyled color="brand">
+						<button @click="openPage()">
+							<ExternalIcon />
+							{{ formatMessage(messages.openVerification) }}
+						</button>
+					</ButtonStyled>
+					<span class="flex items-center gap-2 text-sm text-secondary" role="status">
+						<SpinnerIcon class="shrink-0 animate-spin" />
+						{{ formatMessage(messages.deviceWaiting) }}
+					</span>
+				</template>
+				<span v-else class="flex items-center gap-2 text-secondary" role="status">
+					<SpinnerIcon class="shrink-0 animate-spin" />
+					{{ formatMessage(messages.deviceStarting) }}
+				</span>
+				<button
+					type="button"
+					class="cursor-pointer self-start border-0 bg-transparent p-0 text-sm text-brand underline"
+					@click="switchToBrowser()"
+				>
+					{{ formatMessage(messages.browserLogin) }}
+				</button>
 			</template>
 		</div>
 	</ModalWrapper>

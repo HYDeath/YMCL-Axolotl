@@ -3,11 +3,15 @@
 		<div class="flex flex-col gap-2" role="status">
 			<span class="flex items-center gap-2 text-sm text-primary">
 				<SpinnerIcon class="shrink-0 animate-spin" />
-				{{ formatMessage(messages.browserLoginWaiting) }}
+				{{
+					formatMessage(
+						browserLoginWaiting ? messages.browserLoginWaiting : messages.loginFinishing,
+					)
+				}}
 			</span>
-			<div class="flex flex-wrap gap-2">
+			<div v-if="browserLoginWaiting" class="flex flex-wrap gap-2">
 				<ButtonStyled color="brand">
-					<button :disabled="microsoftLoginCancelling || offline" @click="login()">
+					<button :disabled="microsoftLoginCancelling || offline" @click="login(true)">
 						<RefreshCwIcon />
 						{{ formatMessage(messages.browserLoginReopen) }}
 					</button>
@@ -141,7 +145,7 @@
 					</div>
 					<div v-if="officialLinkFor(account)" class="flex flex-col gap-1.5 px-3 pb-2 text-xs">
 						<span
-							v-if="officialLinkFor(account)?.status === 'loading'"
+							v-if="!officialLinkFor(account)?.link && officialLinkFor(account)?.checking"
 							class="flex items-center gap-1 text-secondary"
 						>
 							<SpinnerIcon class="size-3 animate-spin" />
@@ -157,40 +161,51 @@
 									: formatMessage(messages.linkedUnnamed)
 							}}
 						</span>
-						<span v-else-if="officialLinkFor(account)?.status === 'no_profile'" class="text-orange">
+						<span v-else-if="linkStatus(account) === 'no_profile'" class="text-orange">
 							{{ formatMessage(messages.noProfile) }}
 						</span>
-						<template v-else-if="officialLinkFor(account)?.status === 'not_linked'">
-							<span class="text-orange">
-								{{
-									formatMessage(messages.notLinked, {
-										domain: ymclStore.activeDomain?.display_name ?? '',
-									})
-								}}
-							</span>
-							<ButtonStyled color="brand" type="outlined" size="small">
-								<button class="self-start" @click="openDomainWebsite()">
+						<span v-else-if="linkStatus(account) === 'not_linked'" class="text-orange">
+							{{
+								formatMessage(messages.notLinked, {
+									domain: ymclStore.activeDomain?.display_name ?? '',
+								})
+							}}
+						</span>
+						<span v-else-if="linkStatus(account) === 'unsupported'" class="text-secondary">
+							{{ formatMessage(messages.linkUnsupported) }}
+						</span>
+						<span v-if="officialLinkFor(account)?.error" class="text-red" role="alert">
+							{{ officialLinkFor(account)?.error }}
+						</span>
+						<div v-if="canRecheckLink(account)" class="flex flex-wrap gap-2">
+							<ButtonStyled
+								v-if="linkStatus(account) === 'not_linked' || linkedRole(account)?.locked"
+								color="brand"
+								type="outlined"
+								size="small"
+							>
+								<button @click="openDomainWebsite()">
 									<ExternalIcon />
 									{{ formatMessage(messages.openWebsite) }}
 								</button>
 							</ButtonStyled>
-						</template>
-						<span
-							v-else-if="officialLinkFor(account)?.status === 'unsupported'"
-							class="text-secondary"
-						>
-							{{ formatMessage(messages.linkUnsupported) }}
-						</span>
-						<span v-else class="flex flex-wrap items-center gap-1 text-red">
-							{{ linkError(account) }}
-							<button
-								type="button"
-								class="cursor-pointer border-0 bg-transparent p-0 text-xs text-brand underline"
-								@click="loadOfficialLink(account, true)"
-							>
-								{{ formatMessage(commonMessages.retryButton) }}
-							</button>
-						</span>
+							<ButtonStyled type="outlined" size="small">
+								<button
+									:disabled="officialLinkFor(account)?.checking || offline"
+									@click="recheckOfficialLink(account)"
+								>
+									<SpinnerIcon v-if="officialLinkFor(account)?.checking" class="animate-spin" />
+									<RefreshCwIcon v-else />
+									{{
+										formatMessage(
+											officialLinkFor(account)?.checking
+												? messages.linkRechecking
+												: messages.linkRecheck,
+										)
+									}}
+								</button>
+							</ButtonStyled>
+						</div>
 					</div>
 				</div>
 				<template v-if="inDialog && domainSessionName">
@@ -236,7 +251,7 @@
 							{{ formatMessage(messages.switchProfile) }}
 						</button>
 					</ButtonStyled>
-					<BrowserLoginStatus v-if="browserLoginWaiting" />
+					<BrowserLoginStatus v-if="microsoftLoginVisible" />
 					<ButtonStyled v-else-if="!offline" class="w-full">
 						<button :disabled="loginDisabled" @click="login()">
 							<SpinnerIcon v-if="loginDisabled" class="animate-spin" />
@@ -274,7 +289,7 @@
 				{{ formatMessage(messages.addDomain) }}
 			</button>
 		</ButtonStyled>
-		<BrowserLoginStatus v-if="browserLoginWaiting" />
+		<BrowserLoginStatus v-if="microsoftLoginVisible" />
 		<ButtonStyled v-else-if="!offline" color="brand">
 			<button color="primary" :disabled="loginDisabled" @click="login()">
 				<LogInIcon v-if="!loginDisabled" />
@@ -395,7 +410,7 @@
 						{{ formatMessage(messages.addDomain) }}
 					</button>
 				</ButtonStyled>
-				<BrowserLoginStatus v-if="browserLoginWaiting" />
+				<BrowserLoginStatus v-if="microsoftLoginVisible" />
 				<ButtonStyled v-else-if="visibleAccounts.length > 0 && !offline" class="w-full">
 					<button :disabled="loginDisabled" @click="login()">
 						<PlusIcon />
@@ -417,7 +432,11 @@
 			</div>
 		</div>
 	</Accordion>
-	<MinecraftLoginModal ref="minecraftLoginModal" @complete="onMicrosoftLogin" />
+	<MinecraftLoginModal
+		ref="minecraftLoginModal"
+		@complete="onMicrosoftLogin"
+		@use-browser="login(true)"
+	/>
 	<ConfirmModal
 		ref="removeAccountModal"
 		:title="formatMessage(messages.removeConfirmTitle)"
@@ -663,16 +682,17 @@ import type { Ref } from 'vue'
 import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 
-import FullBodySkin from '@/components/ui/skin/FullBodySkin.vue'
-import { refreshRole, roleAppearance } from '@/helpers/role-appearance'
-import { get_normalized_skin_texture } from '@/helpers/skins'
 import steveSkinTexture from '@/assets/skins/steve.png?inline'
 import axolotlLogo from '@/assets/xuanji.png'
-import MinecraftLoginModal from '@/components/ui/MinecraftLoginModal.vue'
+import MinecraftLoginModal, {
+	type DeviceLoginReason,
+} from '@/components/ui/MinecraftLoginModal.vue'
 import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
+import FullBodySkin from '@/components/ui/skin/FullBodySkin.vue'
 import AddDomainModal from '@/components/ymcl/AddDomainModal.vue'
 import DomainLoginModal from '@/components/ymcl/DomainLoginModal.vue'
 import { type MicrosoftLoginPhaseEvent, useMicrosoftLogin } from '@/composables/use-microsoft-login'
+import { type OfficialLinkTarget, useOfficialLinks } from '@/composables/use-official-links'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import {
 	accountsForDomain,
@@ -697,11 +717,12 @@ import {
 } from '@/helpers/auth'
 import { process_listener } from '@/helpers/events'
 import { getPlayerHeadUrl } from '@/helpers/rendering/batch-skin-renderer.ts'
+import { refreshRole, roleAppearance } from '@/helpers/role-appearance'
 import type { Skin } from '@/helpers/skins'
-import { get_available_skins } from '@/helpers/skins'
+import { get_available_skins, get_normalized_skin_texture } from '@/helpers/skins'
 import { domainYggdrasilRoots, ymcl, ymclErrorMessage, type YmclOfficialLink } from '@/helpers/ymcl'
-import { handleSevereError } from '@/store/error.js'
 import { launcherSite } from '@/launcher-brand'
+import { handleSevereError } from '@/store/error.js'
 import { useYmclStore } from '@/store/ymcl'
 
 const [DefineAccountPanel, AccountPanel] = createReusableTemplate<{ inDialog: boolean }>()
@@ -781,21 +802,25 @@ const {
 	cancel: cancelMicrosoftLogin,
 	onPhase: onMicrosoftLoginPhase,
 } = useMicrosoftLogin<MinecraftCredential>({
-	start: (attemptId) =>
+	start: (attemptId, useBrowser) =>
 		loginToMinecraft(
 			{
 				trouble: formatMessage(messages.loginTrouble),
 				browserLogin: formatMessage(messages.loginBrowser),
 				deviceCode: formatMessage(messages.loginDeviceCode),
 			},
-			attemptId,
+			{ attemptId, useBrowser },
 		),
 	cancel: cancel_login,
 })
 async function useDeviceInstead() {
-	if (await cancelMicrosoftLogin()) minecraftLoginModal.value?.showDeviceLogin()
+	if (await cancelMicrosoftLogin()) void minecraftLoginModal.value?.showDeviceLogin()
 }
 const browserLoginWaiting = computed(() => microsoftLoginPhase.value === 'browser')
+/** The user has left the launcher for the browser, or has just come back from it. */
+const microsoftLoginVisible = computed(
+	() => browserLoginWaiting.value || microsoftLoginPhase.value === 'finishing',
+)
 /** Waiting for the browser can take minutes, so it leaves the other sign-ins usable. */
 const loginDisabled = computed(
 	() =>
@@ -1110,68 +1135,80 @@ function accountTag(account: MinecraftCredential) {
  * Which site role each Microsoft account belongs to, per domain. The lookup
  * only reads: the QQ session stays the site account's only identity.
  */
-type OfficialLinkState =
-	{ status: 'loading' } | YmclOfficialLink | { status: 'error'; message: string }
+const {
+	stateOf: officialLinkState,
+	load: loadOfficialLink,
+	recheck: recheckLink,
+	latest: latestOfficialLink,
+	refresh: refreshOfficialLinks,
+	noteWebsiteOpened,
+	onReturn: refreshAfterWebsite,
+} = useOfficialLinks<YmclOfficialLink>({
+	lookup: ({ domainId, accountId }) => ymcl.officialLink(domainId, accountId),
+	isSettled: (link) => link.status === 'unsupported' || (link.status === 'linked' && !link.locked),
+	describeError: ymclErrorMessage,
+})
 
-const officialLinks = ref(new Map<string, OfficialLinkState>())
+/** The lookup of an account, or `null` where there is nothing to ask. */
+function officialLinkTarget(account: MinecraftCredential): OfficialLinkTarget | null {
+	if (ymclStore.isPersonal || account.account_type !== 'microsoft') return null
+	return { domainId: ymclStore.activeDomainId, accountId: account.account_id }
+}
 
-function officialLinkKey(accountId: string) {
-	return `${ymclStore.activeDomainId}\n${accountId}`
+function officialLinkTargets() {
+	if (offline.value) return []
+	return visibleAccounts.value
+		.map(officialLinkTarget)
+		.filter((target): target is OfficialLinkTarget => target !== null)
 }
 
 function officialLinkFor(account: MinecraftCredential) {
-	if (ymclStore.isPersonal || account.account_type !== 'microsoft') return undefined
-	const link = officialLinks.value.get(officialLinkKey(account.account_id))
-	if (link?.status === 'unsupported' && !ymclStore.isLauncherSite) return undefined
-	return link
+	const target = officialLinkTarget(account)
+	const state = target && officialLinkState(target)
+	if (state?.link?.status === 'unsupported' && !ymclStore.isLauncherSite) return undefined
+	return state ?? undefined
+}
+
+function linkStatus(account: MinecraftCredential) {
+	return officialLinkFor(account)?.link?.status
 }
 
 function linkedRole(account: MinecraftCredential) {
-	const link = officialLinkFor(account)
+	const link = officialLinkFor(account)?.link
 	return link?.status === 'linked' ? link : null
 }
 
-function linkError(account: MinecraftCredential) {
-	const link = officialLinkFor(account)
-	return link?.status === 'error' ? link.message : ''
+/** Looking again is offered wherever the player can still change the answer. */
+function canRecheckLink(account: MinecraftCredential) {
+	const state = officialLinkFor(account)
+	if (!state) return false
+	if (state.error !== null) return true
+	if (!state.link) return false
+	return linkedRole(account)?.locked ?? state.link.status !== 'unsupported'
 }
 
-function setOfficialLink(key: string, link: OfficialLinkState) {
-	officialLinks.value = new Map(officialLinks.value).set(key, link)
-}
-
-async function loadOfficialLink(
-	account: MinecraftCredential,
-	force = false,
-): Promise<YmclOfficialLink | null> {
-	if (ymclStore.isPersonal || account.account_type !== 'microsoft' || offline.value) return null
-	const domainId = ymclStore.activeDomainId
-	const key = officialLinkKey(account.account_id)
-	const known = officialLinks.value.get(key)
-	if (!force && known && known.status !== 'error') return null
-	setOfficialLink(key, { status: 'loading' })
-	try {
-		const link = await ymcl.officialLink(domainId, account.account_id)
-		setOfficialLink(key, link)
-		return link
-	} catch (error) {
-		setOfficialLink(key, { status: 'error', message: ymclErrorMessage(error) })
-		return null
-	}
+function recheckOfficialLink(account: MinecraftCredential) {
+	const target = officialLinkTarget(account)
+	if (target && !offline.value) void recheckLink(target)
 }
 
 watch(
 	[visibleAccounts, () => ymclStore.activeDomainId, offline],
-	([list]) => {
-		for (const account of list) void loadOfficialLink(account)
-	},
+	() => officialLinkTargets().forEach(loadOfficialLink),
 	{ immediate: true },
 )
 
 function openDomainWebsite() {
 	const origin = ymclStore.activeDomain?.origin
-	if (origin) void openUrl(origin).catch(handleError)
+	if (!origin) return
+	noteWebsiteOpened()
+	void openUrl(origin).catch(handleError)
 }
+
+function onLauncherFocus() {
+	refreshAfterWebsite(officialLinkTargets())
+}
+window.addEventListener('focus', onLauncherFocus)
 
 /** Remembers the selected account per domain so switching domains switches
  * the active account with it. */
@@ -1364,10 +1401,10 @@ async function setAccount(account: MinecraftCredential) {
 	if (defaultUser.value === userId) notifyAccountChange()
 }
 
-async function login() {
+async function login(useBrowser = false) {
 	if (offline.value) return
 	try {
-		const account = await startMicrosoftLogin()
+		const account = await startMicrosoftLogin(useBrowser)
 		if (account) await onMicrosoftLogin(account)
 	} catch (error) {
 		handleSevereError(error)
@@ -1387,7 +1424,8 @@ async function onMicrosoftLogin(account: MinecraftCredential) {
 	try {
 		await setAccount(account)
 		trackEvent('AccountLogIn')
-		const link = await loadOfficialLink(account, true)
+		const target = offline.value ? null : officialLinkTarget(account)
+		const link = target && (await latestOfficialLink(target))
 		if (link?.status === 'linked' && link.locked) {
 			addNotification({
 				type: 'warning',
@@ -1482,6 +1520,7 @@ function showAccountPanel() {
 	if (ymclStore.isPersonal || accountPanelOpen.value) return
 	accountPanelOpen.value = true
 	accountPanelModal.value?.show()
+	refreshOfficialLinks(officialLinkTargets())
 	void loadSiteRoles()
 }
 
@@ -1797,9 +1836,10 @@ const unlisten = await process_listener(async (e: { event: string }) => {
 		await refreshValues()
 	}
 })
-const unlistenDeviceLogin = await listen('minecraft-device-login-requested', () => {
-	minecraftLoginModal.value?.showDeviceLogin()
-})
+const unlistenDeviceLogin = await listen<{ reason: DeviceLoginReason }>(
+	'minecraft-device-login-requested',
+	({ payload }) => void minecraftLoginModal.value?.showDeviceLogin(payload.reason),
+)
 const unlistenLoginPhase = await listen<MicrosoftLoginPhaseEvent>(
 	'minecraft-login-phase',
 	({ payload }) => onMicrosoftLoginPhase(payload),
@@ -1807,6 +1847,7 @@ const unlistenLoginPhase = await listen<MicrosoftLoginPhaseEvent>(
 
 onUnmounted(() => {
 	clearHeadRefreshRetry()
+	window.removeEventListener('focus', onLauncherFocus)
 	unlisten()
 	unlistenDeviceLogin()
 	unlistenLoginPhase()
@@ -1928,6 +1969,14 @@ const messages = defineMessages({
 	openWebsite: {
 		id: 'minecraft-account.official-link.open-website',
 		defaultMessage: 'Open website',
+	},
+	linkRecheck: {
+		id: 'minecraft-account.official-link.recheck',
+		defaultMessage: 'Check again',
+	},
+	linkRechecking: {
+		id: 'minecraft-account.official-link.rechecking',
+		defaultMessage: 'Checking…',
 	},
 	switchProfile: {
 		id: 'minecraft-account.switch-profile',
@@ -2106,6 +2155,10 @@ const messages = defineMessages({
 	browserLoginWaiting: {
 		id: 'minecraft-login.browser-waiting',
 		defaultMessage: 'Waiting for browser sign-in…',
+	},
+	loginFinishing: {
+		id: 'minecraft-login.device-finishing',
+		defaultMessage: 'Finishing sign-in…',
 	},
 	browserLoginReopen: {
 		id: 'minecraft-login.browser-reopen',
