@@ -37,6 +37,7 @@ function setup({ copyFails = false } = {}) {
 		open: async (url) => {
 			actions.push(`open ${url}`)
 		},
+		dismiss: () => actions.push('dismiss'),
 	})
 	actions.length = 0
 	cancelResult = true
@@ -106,7 +107,7 @@ test('a late result of a cancelled sign-in does not sign in', async () => {
 })
 
 test('an account the backend has already stored is still reported', async () => {
-	const { login, attempts, setCancelResult } = setup()
+	const { login, attempts, actions, setCancelResult } = setup()
 	const result = login.start()
 	await settle()
 	attempts[0].emit(CODE)
@@ -114,6 +115,7 @@ test('an account the backend has already stored is still reported', async () => 
 	await login.cancel()
 	attempts[0].resolve({ status: 'signed_in', credentials: 'account' })
 	assert.equal(await result, 'account')
+	assert.deepEqual(actions, ['cancel'], 'the dialog was closed by the player')
 	assert.equal(login.phase.value, 'idle')
 })
 
@@ -159,17 +161,18 @@ test('a reloaded interface ends the sign-in it left behind before starting one',
 		},
 		copy: async () => {},
 		open: async () => {},
+		dismiss: () => actions.push('dismiss'),
 	})
 	const result = login.start()
 	await settle()
 	assert.deepEqual(actions, ['cancel'])
 	cancelled()
 	assert.equal(await result, 'account')
-	assert.deepEqual(actions, ['cancel', 'sign in'])
+	assert.deepEqual(actions, ['cancel', 'sign in', 'dismiss'])
 })
 
 test('an expired or declined code explains itself and can be replaced', async () => {
-	const { login, attempts } = setup()
+	const { login, attempts, actions } = setup()
 	for (const status of ['expired', 'declined'] as const) {
 		const result = login.start()
 		await settle()
@@ -181,6 +184,7 @@ test('an expired or declined code explains itself and can be replaced', async ()
 		assert.equal(login.failure.value, status)
 		assert.equal(login.code.value, null)
 	}
+	assert.deepEqual(actions, [], 'the dialog stays open')
 })
 
 test('only an approved sign-in reports its error', async (context) => {

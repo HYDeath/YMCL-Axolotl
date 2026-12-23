@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { CheckIcon, CopyIcon, ExternalIcon, RefreshCwIcon, SpinnerIcon } from '@modrinth/assets'
-import { ButtonStyled, defineMessages, useVIntl } from '@modrinth/ui'
+import { ButtonStyled, defineMessages, NewModal, useVIntl } from '@modrinth/ui'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { computed, onUnmounted, ref } from 'vue'
 
-import ModalWrapper from '@/components/ui/modal/ModalWrapper.vue'
 import { useDeviceLogin } from '@/composables/use-device-login'
+import { useDialogVisibility } from '@/composables/use-dialog-visibility'
 import { cancel_device_login, device_login } from '@/helpers/auth'
 import { handleSevereError } from '@/store/error.js'
 
@@ -27,7 +27,11 @@ const emit = defineEmits<{
 }>()
 
 const { formatMessage } = useVIntl()
-const modal = ref<InstanceType<typeof ModalWrapper> | null>(null)
+const modal = ref<InstanceType<typeof NewModal> | null>(null)
+const dialog = useDialogVisibility({
+	show: () => modal.value?.show(),
+	hide: () => void modal.value?.hide(),
+})
 const reason = ref<DeviceLoginReason>('requested')
 const { phase, failure, code, copied, start, cancel, copyCode, openVerification } =
 	useDeviceLogin<MinecraftCredential>({
@@ -35,6 +39,7 @@ const { phase, failure, code, copied, start, cancel, copyCode, openVerification 
 		cancel: cancel_device_login,
 		copy: (text) => navigator.clipboard.writeText(text),
 		open: openUrl,
+		dismiss: dialog.hide,
 	})
 
 const messages = defineMessages({
@@ -116,30 +121,24 @@ const failureText = computed(() => {
 	}
 })
 
-function hide() {
+function onHide() {
+	dialog.onHide()
 	void cancel()
-	modal.value?.hide()
 }
 
 async function signIn() {
 	try {
 		const credentials = await start()
-		if (!credentials) {
-			if (phase.value === 'idle') modal.value?.hide()
-			return
-		}
-		modal.value?.hide()
-		emit('complete', credentials)
+		if (credentials) emit('complete', credentials)
 	} catch (error) {
-		modal.value?.hide()
 		handleSevereError(error)
 	}
 }
 
 async function showDeviceLogin(why: DeviceLoginReason = 'requested') {
 	await cancel()
+	await dialog.show()
 	reason.value = why
-	modal.value?.show()
 	void signIn()
 }
 
@@ -152,17 +151,22 @@ async function openPage() {
 }
 
 function switchToBrowser() {
-	hide()
+	dialog.hide()
 	emit('useBrowser')
 }
 
 onUnmounted(cancel)
 
-defineExpose({ showDeviceLogin, hide })
+defineExpose({ showDeviceLogin })
 </script>
 
 <template>
-	<ModalWrapper ref="modal" :header="formatMessage(messages.title)" :on-hide="cancel">
+	<NewModal
+		ref="modal"
+		:header="formatMessage(messages.title)"
+		:on-hide="onHide"
+		:on-after-hide="dialog.onAfterHide"
+	>
 		<div class="flex w-[24rem] max-w-full flex-col gap-4">
 			<div v-if="phase === 'finishing'" class="flex flex-col gap-2 py-4 text-center" role="status">
 				<span class="flex items-center justify-center gap-2 text-lg font-semibold text-contrast">
@@ -236,5 +240,5 @@ defineExpose({ showDeviceLogin, hide })
 				</button>
 			</template>
 		</div>
-	</ModalWrapper>
+	</NewModal>
 </template>

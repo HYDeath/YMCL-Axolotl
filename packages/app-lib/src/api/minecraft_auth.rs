@@ -137,29 +137,6 @@ pub async fn microsoft_login_route(
     ))
 }
 
-/// Records whether Microsoft accepted the launcher's browser sign-in. A sign-in
-/// works without the record, so failing to write it is only logged.
-#[tracing::instrument]
-pub async fn record_browser_login(accepted: bool) {
-    let record = async {
-        let state = State::get().await?;
-        let dir = &state.directories.settings_dir;
-        if accepted {
-            crate::state::forget_browser_login_rejected(dir).await?;
-        } else {
-            crate::state::remember_browser_login_rejected(
-                dir,
-                env!("CARGO_PKG_VERSION"),
-            )
-            .await?;
-        }
-        crate::Result::Ok(())
-    };
-    if let Err(error) = record.await {
-        tracing::warn!("Could not record the browser sign-in result: {error}");
-    }
-}
-
 pub fn needs_device_login(error: &crate::Error) -> bool {
     matches!(
         &*error.raw,
@@ -177,7 +154,15 @@ pub async fn finish_login(
 ) -> crate::Result<Credentials> {
     let app_state = State::get().await?;
 
-    crate::state::login_finish(code, state, flow, &app_state.pool).await
+    crate::state::login_finish(
+        code,
+        state,
+        flow,
+        &app_state.directories.settings_dir,
+        env!("CARGO_PKG_VERSION"),
+        &app_state.pool,
+    )
+    .await
 }
 
 #[tracing::instrument]

@@ -22,6 +22,7 @@ use std::future::Future;
 use std::hash::{BuildHasherDefault, DefaultHasher};
 use std::io;
 use std::ops::Deref;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 use tokio::runtime::{Handle, RuntimeFlavor};
@@ -147,11 +148,15 @@ pub async fn browser_login_begin(
     login_begin_with_redirect(BROWSER_AUTH_REPLY_URL, exec).await
 }
 
+/// Finishes a sign-in the user has approved. `settings_dir` and `version` are
+/// where, and for which launcher, a refused browser sign-in is remembered.
 #[tracing::instrument(skip_all)]
 pub async fn login_finish(
     code: &str,
     state: &str,
     flow: MinecraftLoginFlow,
+    settings_dir: &Path,
+    version: &str,
     exec: impl sqlx::Executor<'_, Database = sqlx::Sqlite> + Copy,
 ) -> crate::Result<Credentials> {
     if state != flow.state {
@@ -161,12 +166,22 @@ pub async fn login_finish(
         )
         .as_error());
     }
-    let oauth_token = timed(
+    let reply = timed(
         "microsoft token",
         oauth_token(code, &flow.verifier, &flow.redirect_uri),
     )
-    .await?;
-    let credentials = exchange_microsoft_login(oauth_token).await?;
+    .await;
+    let credentials = if flow.redirect_uri == BROWSER_AUTH_REPLY_URL {
+        conclude_browser_login(
+            settings_dir,
+            version,
+            reply,
+            exchange_microsoft_login,
+        )
+        .await?
+    } else {
+        exchange_microsoft_login(reply?).await?
+    };
     credentials.upsert(exec).await?;
     Ok(credentials)
 }

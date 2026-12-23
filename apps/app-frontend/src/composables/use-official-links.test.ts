@@ -207,3 +207,21 @@ test('signing in reuses an answer that has just arrived', async () => {
 	await links.latest(account)
 	assert.equal(lookups.length, 2)
 })
+
+test('setting the system clock back does not hold up a lookup', async (context) => {
+	const waits: number[] = []
+	let systemTime = Date.now()
+	context.mock.method(Date, 'now', () => systemTime)
+	const links = useOfficialLinks<Link>({
+		lookup: async () => 'not_linked',
+		isSettled: () => false,
+		describeError: String,
+		wait: async (milliseconds) => void waits.push(milliseconds),
+	})
+	await links.recheck(account)
+	systemTime -= 60 * 60_000
+	await links.recheck(account)
+	assert.equal(waits.length, 1)
+	assert.ok(waits[0] <= LOOKUP_GAP_MS, `waited ${waits[0]} ms`)
+	assert.equal(links.stateOf(account)?.checking, false)
+})

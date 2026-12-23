@@ -26,6 +26,7 @@ interface OfficialLinkOptions<L> {
 	/** Whether the player has nothing left to do about this answer. */
 	isSettled: (link: L) => boolean
 	describeError: (error: unknown) => string
+	/** A clock in milliseconds that never runs backwards. */
 	now?: () => number
 	wait?: (milliseconds: number) => Promise<void>
 }
@@ -44,7 +45,7 @@ export function useOfficialLinks<L>({
 	lookup,
 	isSettled,
 	describeError,
-	now = Date.now,
+	now = () => performance.now(),
 	wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
 }: OfficialLinkOptions<L>) {
 	const states = ref(new Map<string, OfficialLinkState<L>>())

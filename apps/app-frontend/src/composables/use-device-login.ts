@@ -26,6 +26,8 @@ interface DeviceLoginBackend<T> {
 	cancel: () => Promise<boolean>
 	copy: (code: string) => Promise<void>
 	open: (url: string) => Promise<void>
+	/** Closes the dialog. Only the sign-in it shows does so, at the moment it ends. */
+	dismiss: () => void
 }
 
 /**
@@ -75,6 +77,11 @@ export function useDeviceLogin<T>(backend: DeviceLoginBackend<T>) {
 		phase.value = 'waiting'
 	}
 
+	function finish() {
+		reset('idle')
+		backend.dismiss()
+	}
+
 	/**
 	 * Resolves to the account, or to `null` when the sign-in was cancelled or
 	 * failed in a way `failure` explains. Throws when an approved sign-in could
@@ -93,17 +100,17 @@ export function useDeviceLogin<T>(backend: DeviceLoginBackend<T>) {
 			})
 			if (outcome.status === 'signed_in') {
 				if (attempt === cancelledAttempt) return null
-				if (shown()) reset('idle')
+				if (shown()) finish()
 				return outcome.credentials
 			}
 			if (!shown()) return null
-			if (outcome.status === 'cancelled') reset('idle')
+			if (outcome.status === 'cancelled') finish()
 			else fail(outcome.status)
 			return null
 		} catch (error) {
 			if (!shown()) return null
 			if (phase.value === 'finishing') {
-				reset('idle')
+				finish()
 				throw error
 			}
 			console.error('Microsoft code sign-in failed:', error)

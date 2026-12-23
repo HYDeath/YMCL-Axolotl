@@ -235,17 +235,10 @@ pub async fn login<R: Runtime>(
             tracing::warn!(
                 "Microsoft rejected the desktop redirect (AADSTS70002); switching to device code"
             );
-            minecraft_auth::record_browser_login(false).await;
             request_device_login(&app, DeviceLoginReason::BrowserRejected)?;
             Ok(None)
         }
-        Ok(credentials) => {
-            if used_browser {
-                minecraft_auth::record_browser_login(true).await;
-            }
-            Ok(Some(credentials))
-        }
-        Err(error) => Err(error.into()),
+        other => Ok(Some(other?)),
     }
 }
 

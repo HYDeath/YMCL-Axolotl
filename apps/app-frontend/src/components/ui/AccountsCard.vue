@@ -693,6 +693,7 @@ import AddDomainModal from '@/components/ymcl/AddDomainModal.vue'
 import DomainLoginModal from '@/components/ymcl/DomainLoginModal.vue'
 import { type MicrosoftLoginPhaseEvent, useMicrosoftLogin } from '@/composables/use-microsoft-login'
 import { type OfficialLinkTarget, useOfficialLinks } from '@/composables/use-official-links'
+import { useSignedInAccount } from '@/composables/use-signed-in-account'
 import { useNetworkStatus } from '@/composables/useNetworkStatus'
 import {
 	accountsForDomain,
@@ -1419,32 +1420,42 @@ async function cancelBrowserLogin() {
 	}
 }
 
-async function onMicrosoftLogin(account: MinecraftCredential) {
-	accountBusy.value = true
-	try {
+const { add: addMicrosoftAccount } = useSignedInAccount<MinecraftCredential, YmclOfficialLink>({
+	busy: accountBusy,
+	select: async (account) => {
 		await setAccount(account)
 		trackEvent('AccountLogIn')
+	},
+	siteFor: (account) => {
 		const target = offline.value ? null : officialLinkTarget(account)
-		const link = target && (await latestOfficialLink(target))
-		if (link?.status === 'linked' && link.locked) {
+		return target && { target, name: ymclStore.activeDomain?.display_name ?? '' }
+	},
+	lookup: latestOfficialLink,
+	isCurrent: ({ domainId, accountId }) =>
+		ymclStore.activeDomainId === domainId &&
+		accounts.value.some((account) => account.account_id === accountId),
+	announce: (link, domain) => {
+		if (link.status === 'linked' && link.locked) {
 			addNotification({
 				type: 'warning',
 				title: formatMessage(messages.lockedTitle),
 				text: formatMessage(messages.linkedLocked),
 			})
-		} else if (link?.status === 'not_linked') {
+		} else if (link.status === 'not_linked') {
 			addNotification({
 				type: 'warning',
 				title: formatMessage(messages.notLinkedTitle),
-				text: formatMessage(messages.notLinked, {
-					domain: ymclStore.activeDomain?.display_name ?? '',
-				}),
+				text: formatMessage(messages.notLinked, { domain }),
 			})
 		}
+	},
+})
+
+async function onMicrosoftLogin(account: MinecraftCredential) {
+	try {
+		await addMicrosoftAccount(account)
 	} catch (error) {
 		handleSevereError(error)
-	} finally {
-		accountBusy.value = false
 	}
 }
 
