@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { checkReleaseSecrets, releaseSecrets } from './check-release-secrets.mjs'
+import { checkReleaseSecrets, checkUpdaterKey, releaseSecrets } from './check-release-secrets.mjs'
 import { verifyEmbeddedCurseForgeKey } from './verify-embedded-curseforge-key.mjs'
 import {
 	downloadArtifact,
@@ -161,6 +161,23 @@ test('release publication requires signing and YuDream credentials only', () => 
 		() => checkReleaseSecrets({ ...environment, YUDREAM_API_KEY: 'test\nkey' }),
 		/multiline/,
 	)
+})
+
+test('a release needs our own updater key, not the upstream one', () => {
+	const config = (keyId) => ({
+		plugins: {
+			updater: {
+				pubkey: Buffer.from(`untrusted comment: minisign public key: ${keyId}\nRWQtest\n`).toString(
+					'base64',
+				),
+			},
+		},
+	})
+	assert.doesNotThrow(() => checkUpdaterKey(config('0123456789ABCDEF')))
+	assert.throws(() => checkUpdaterKey(config('74313E32ADF98FDD')), /upstream author/)
+	for (const broken of [{}, config(''), { plugins: { updater: { pubkey: 'not a key' } } }]) {
+		assert.throws(() => checkUpdaterKey(broken), /not a valid key/)
+	}
 })
 
 test('checks the actual binary for the literal embedded key', async () => {

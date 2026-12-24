@@ -30,7 +30,7 @@ export const launcherAnnouncements: readonly LauncherAnnouncement[] = [
 	{
 		id: 'launcher-2.2.6',
 		version: '2.2.6',
-		publishedAt: '2026-12-24',
+		publishedAt: '2026-12-25',
 		title: {
 			'en-US': 'YMCL 2.2.6',
 			'zh-CN': 'YMCL 2.2.6',
@@ -39,12 +39,31 @@ export const launcherAnnouncements: readonly LauncherAnnouncement[] = [
 			added: [
 				{
 					'en-US':
+						'First release under the 璇玑之境 name: sign in with QQ and use the server skin library, with uploads, search and renaming.',
+					'zh-CN':
+						'启动器改名为「璇玑之境」：用 QQ 登录，可以使用服务器皮肤库，支持上传、搜索和改名。',
+				},
+				{
+					'en-US':
+						'Joining the server from this launcher no longer asks for a password. The launcher also switches to a backup line when the main one is unavailable.',
+					'zh-CN': '从启动器进服不用再输密码；主线路连不上时自动换备用线路。',
+				},
+				{
+					'en-US': 'Home backgrounds can now be your own image or video.',
+					'zh-CN': '首页背景可以换成自己的图片或视频。',
+				},
+				{
+					'en-US':
 						'Added a recheck button for official Minecraft accounts that are not activated yet. The status also refreshes when returning from the website.',
 					'zh-CN':
 						'新增正版账号「尚未开通」时的「重新检查」按钮，从官网返回启动器时也会自动刷新开通状态。',
 				},
 			],
 			changed: [
+				{
+					'en-US': 'Launcher updates and news now come from our own website.',
+					'zh-CN': '检查更新和公告改用我们自己的官网。',
+				},
 				{
 					'en-US':
 						'Opening the Microsoft verification page now copies the code automatically and shows a reminder to paste it.',

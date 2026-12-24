@@ -69,7 +69,7 @@ Exit the launcher and replace only YMCL.exe to upgrade. Move .Axolotl together
 with the executable to keep data. Minecraft and managed Java download separately.
 
 ```powershell
-./scripts/axolotl/build-single-exe-wrapper.ps1 -PortableZip target/release/bundle/portable/YMCL_2.2.5_x64_portable.zip -Output target/release/bundle/single/YMCL.exe
+./scripts/axolotl/build-single-exe-wrapper.ps1 -PortableZip target/release/bundle/portable/YMCL_2.2.6_x64_portable.zip -Output target/release/bundle/single/YMCL.exe
 ```
 
 Build the full portable ZIP on Windows x64 with `pnpm app:build:portable`. It is
