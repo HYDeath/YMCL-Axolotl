@@ -65,12 +65,6 @@
 					"url": "https://www.swustmc.cn/api/plugins/ymcl-content/*"
 				},
 				{
-					"url": "https://nb.i9mr.com/api/plugins/ymcl-content/v1/*"
-				},
-				{
-					"url": "https://nb.i9mr.com/api/plugins/website-bridge/public/server-status"
-				},
-				{
 					"url": "https://doc.uwqq.com/api/plugins/ymcl-content/v1/*"
 				},
 				{

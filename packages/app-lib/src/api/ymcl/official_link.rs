@@ -273,10 +273,11 @@ mod tests {
 
     #[test]
     fn only_the_official_origin_receives_tokens() {
-        assert!(may_receive_token("https://nb.i9mr.com"));
-        assert!(may_receive_token("https://nb.i9mr.com/"));
+        assert!(may_receive_token("https://doc.uwqq.com"));
+        assert!(may_receive_token("https://doc.uwqq.com/"));
+        assert!(!may_receive_token("https://nb.i9mr.com"));
         assert!(!may_receive_token("http://110.42.62.221:18000"));
-        assert!(!may_receive_token("https://nb.i9mr.com.evil.example"));
+        assert!(!may_receive_token("https://doc.uwqq.com.evil.example"));
         assert!(!may_receive_token("https://example.com"));
     }
 

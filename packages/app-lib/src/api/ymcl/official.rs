@@ -17,11 +17,11 @@ use super::registry::{self, PERSONAL_DOMAIN_ID};
 use crate::State;
 
 /// Public origin of the official domain.
-pub const OFFICIAL_DOMAIN_ORIGIN: &str = "https://nb.i9mr.com";
+pub const OFFICIAL_DOMAIN_ORIGIN: &str = "https://doc.uwqq.com";
 /// Name shown until the adapter's capabilities have been fetched.
 const OFFICIAL_DOMAIN_NAME: &str = "璇玑之境";
-/// Hosts that served the official domain before it had a public origin.
-const LEGACY_OFFICIAL_HOSTS: &[&str] = &["110.42.62.221"];
+/// Hosts that served the official domain before its current origin.
+const LEGACY_OFFICIAL_HOSTS: &[&str] = &["110.42.62.221", "nb.i9mr.com"];
 /// Written next to the app database once the official domain was seeded, so a
 /// player who removes it does not get it back on the next launch.
 const SEEDED_MARKER_FILE: &str = "ymcl-official-domain-seeded";
@@ -283,8 +283,12 @@ mod tests {
 
     #[test]
     fn recognizes_official_origins() {
+        assert!(is_official_origin("https://doc.uwqq.com"));
+        assert!(is_official_origin("https://doc.uwqq.com/"));
         assert!(is_official_origin("https://nb.i9mr.com"));
-        assert!(is_official_origin("https://nb.i9mr.com/"));
+        assert!(is_legacy_official_origin("https://nb.i9mr.com/"));
+        assert!(!is_legacy_official_origin("https://doc.uwqq.com"));
+        assert!(!is_official_origin("https://nb.i9mr.com.evil.example"));
         assert!(is_official_origin("http://110.42.62.221:18000"));
         assert!(is_official_origin("http://110.42.62.221"));
         assert!(!is_official_origin("https://littleskin.cn"));
@@ -338,6 +342,28 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(left.0, 1);
+    }
+
+    #[tokio::test]
+    async fn previous_public_origin_keeps_its_session() {
+        let pool = pool().await;
+        let previous = insert_domain(&pool, "https://nb.i9mr.com").await;
+        insert_session(&pool, &previous, "kept").await;
+        registry::set_active_domain_id(&previous, &pool)
+            .await
+            .unwrap();
+
+        migrate_legacy_origins_in(&pool).await.unwrap();
+
+        let official = registry::domain_id_for_origin(OFFICIAL_DOMAIN_ORIGIN);
+        assert_eq!(origins(&pool).await, vec![OFFICIAL_DOMAIN_ORIGIN]);
+        assert_eq!(active(&pool).await, official);
+        let sessions: Vec<(String, String)> =
+            sqlx::query_as("SELECT domain_id, access_token FROM ymcl_sessions")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(sessions, vec![(official, "kept".to_string())]);
     }
 
     #[tokio::test]
