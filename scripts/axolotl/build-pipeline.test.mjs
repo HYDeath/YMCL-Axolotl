@@ -422,14 +422,21 @@ test('release refuses missing credentials and verifies the key in each productio
 	assert.equal(publish.env.SWUSTMC_API_KEY, undefined)
 })
 
-test('production update defaults consistently use the YuDream platform', async () => {
+test('production update and content defaults only use the official site', async () => {
 	const production = await readFile(join(root, 'apps/app-frontend/.env.production'), 'utf8')
 	const tauri = JSON.parse(await readFile(join(root, 'apps/app/tauri-release.conf.json'), 'utf8'))
 	const updater = await readFile(join(root, 'apps/app/src/updater_impl.rs'), 'utf8')
-	const base = 'https://www.yudream.online/api/plugins/ymcl-content/v1/update'
+	const capabilities = await readFile(join(root, 'apps/app/capabilities/plugins.json'), 'utf8')
+	const base = 'https://doc.uwqq.com/api/plugins/ymcl-content/v1/update'
 	assert.ok(production.includes(`VITE_YMCL_UPDATE_URL=${base}`))
 	assert.equal(tauri.plugins.updater.endpoints[0], `${base}/latest?channel=beta`)
-	assert.ok(updater.includes('unwrap_or("https://www.yudream.online")'))
+	assert.ok(production.includes('VITE_YMCL_CONTENT_URL=https://doc.uwqq.com\n'))
+	assert.ok(updater.includes('unwrap_or("https://doc.uwqq.com")'))
+	assert.ok(capabilities.includes('https://doc.uwqq.com/api/plugins/ymcl-content/v1/*'))
+	// 上游站点会把上游的安装包当成更新推给我们的玩家
+	for (const text of [production, updater, capabilities, JSON.stringify(tauri)]) {
+		assert.doesNotMatch(text, /yudream\.online|swustmc\.cn/)
+	}
 	assert.ok(updater.includes('/api/plugins/ymcl-content/v1/update/manifest'))
 	assert.ok(updater.includes('/api/plugins/ymcl-content/v1/update/versions'))
 })

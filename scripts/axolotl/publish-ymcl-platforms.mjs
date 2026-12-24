@@ -8,7 +8,7 @@ import { Readable, Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { pathToFileURL } from 'node:url'
 
-export const updatePlatforms = [{ origin: 'https://www.yudream.online', secret: 'YUDREAM_API_KEY' }]
+export const updatePlatforms = [{ origin: 'https://doc.uwqq.com', secret: 'YUDREAM_API_KEY' }]
 
 const pluginPath = '/api/plugins/ymcl-content'
 const expectedTargets = ['windows-x86_64']

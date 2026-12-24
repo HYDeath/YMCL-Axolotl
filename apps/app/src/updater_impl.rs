@@ -19,7 +19,7 @@ use url::Url;
 fn publisher_origin() -> &'static str {
     option_env!("VITE_YMCL_SITE_URL")
         .filter(|url| !url.is_empty())
-        .unwrap_or("https://www.yudream.online")
+        .unwrap_or("https://doc.uwqq.com")
         .trim_end_matches('/')
 }
 

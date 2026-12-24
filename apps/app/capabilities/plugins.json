@@ -62,9 +62,6 @@
 					"url": "https://update.axlmc.org/*"
 				},
 				{
-					"url": "https://www.swustmc.cn/api/plugins/ymcl-content/*"
-				},
-				{
 					"url": "https://doc.uwqq.com/api/plugins/ymcl-content/v1/*"
 				},
 				{
@@ -72,9 +69,6 @@
 				},
 				{
 					"url": "https://admin.axlmc.org/*"
-				},
-				{
-					"url": "https://*.yudream.online/*"
 				},
 				{
 					"url": "http://localhost:8080/*"

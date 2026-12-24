@@ -346,12 +346,12 @@ test('portable downloads register the versioned GitHub URL without a second larg
 	assert.equal(rejected.state.get(updatePlatforms[0].origin).enabled, true)
 })
 
-test('uploads to YuDream and safely reuses verified published artifacts', async () => {
+test('uploads to the official site and safely reuses verified published artifacts', async () => {
 	const mock = platformMock()
 	const environment = { YUDREAM_API_KEY: 'test-yudream' }
 	await publishPlatforms(release, environment, mock.fetcher)
 	assert.equal(mock.downloads(), artifacts.length)
-	assert.deepEqual([...mock.state.keys()], ['https://www.yudream.online'])
+	assert.deepEqual([...mock.state.keys()], ['https://doc.uwqq.com'])
 	for (const platform of updatePlatforms) {
 		const stored = mock.state.get(platform.origin)
 		assert.equal(stored.enabled, true)
@@ -495,7 +495,7 @@ test('network failures report the site, request, nested cause and elapsed time w
 	await assert.rejects(publishPlatforms(release, environment, fetcher), (error) => {
 		assert.match(
 			error.message,
-			/www\.yudream\.online: GET \/api\/plugins\/ymcl-content\/admin\/update\/releases\//,
+			/doc\.uwqq\.com: GET \/api\/plugins\/ymcl-content\/admin\/update\/releases\//,
 		)
 		assert.match(error.message, /failed after \d+ms/)
 		assert.match(error.message, /UND_ERR_CONNECT_TIMEOUT/)
